@@ -1,1 +1,1 @@
-{"name":"helix-study","private":true,"version":"0.1.0","scripts":{"build":"node build.mjs","test":"node build.mjs && node tests.cjs"}}
+{"name":"helix-study","private":true,"version":"0.1.1","scripts":{"build":"node build.mjs","test":"node build.mjs && node tests.cjs"}}
