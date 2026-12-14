@@ -1,0 +1,15 @@
+[hidden]{display:none!important}
+header{gap:8px;padding:14px 3%}header button{padding:8px 12px;border:none}
+input[type=checkbox],#filter{width:auto;accent-color:#465ad1}
+#calendar{max-width:1250px}#calendar h2{margin:0}#grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#e1e5f0;border:1px solid #e1e5f0;border-radius:18px;overflow:hidden}
+#grid>div{background:white;min-height:96px;padding:5px}#grid>small{text-align:center;padding:7px;background:#edf0fa}
+#grid .outside{background:#f9faff;color:#969fb3}
+#grid button{display:block;padding:1px 6px;border:none;max-width:100%;font-size:14px}
+#grid .day{background:transparent;color:inherit}
+#grid .current{background:#465ad1;color:white}
+#grid .event,#list button{text-align:left;width:100%;background:#e7eeff;color:#3654a7;margin:3px 0;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#grid .event[data-kind=考试],#list [data-kind=考试]{background:#ffe9e8;color:#a43342}
+#grid .event[data-kind=课程],#list [data-kind=课程]{background:#dff6f1;color:#20715e}
+#grid .event[data-kind=其他],#list [data-kind=其他]{background:#eee9fc;color:#7754ab}
+#list button{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:650px){#grid>div{padding:1px;min-height:68px}#grid button{padding:1px;font-size:12px}main{padding:0 8px}header button{font-size:13px}}

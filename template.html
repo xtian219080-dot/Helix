@@ -1,0 +1,48 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Helix · Chiron</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f3f5fa;color:#182543;font:16px/1.7 system-ui,"Microsoft Yahei",sans-serif}header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{background:#fff;border-bottom:1px solid #e0e4ed;padding:16px 5%}b{font-size:21px;letter-spacing:1px}small,footer{color:#64728b;font-size:13px}button,input,textarea,select{font:inherit;border:1px solid #dce2ed;border-radius:12px;padding:10px 15px;background:white;color:inherit}button{cursor:pointer;font-size:15px}button:hover{border-color:#6072db;background:#eff1ff;color:#3644a8}button:disabled{opacity:.5;cursor:wait}.primary{background:#465ad1;color:white;border-color:transparent}.push{margin-left:auto}main{max-width:940px;margin:5vh auto;padding:0 18px}article,dialog{background:white;border-radius:24px;box-shadow:0 12px 45px #1b39530a;border:1px solid #e6eaf3;padding:clamp(18px,4vw,44px)}h1{font-size:clamp(24px,4vw,34px);line-height:1.35;margin:12px 0 25px}h2{margin:0 0 12px;font-size:20px}p{white-space:pre-wrap;overflow-wrap:anywhere}nav{margin:20px 0}nav span{flex:1;border-top:4px solid #dce2ed;padding-top:8px;font-size:14px;color:#66768b}nav .on{border-color:#465ad1;color:#3644ae}em{font:600 13px system-ui;color:#465ad1;letter-spacing:1px}#board{background:#eef2ff;color:#304799;padding:18px;border-radius:14px;text-align:center;font-weight:600}#answers button{display:block;width:100%;text-align:left;margin:10px 0}#answers .bad{background:#fff1da}#answers .good{background:#dcf7ee}#feedback{border-left:3px solid #51b19e;padding-left:14px}dialog{width:min(580px,95vw);max-height:90vh}dialog::backdrop{background:#16244555;backdrop-filter:blur(4px)}textarea,input,select{width:100%;margin:6px 0 12px}textarea{resize:vertical}footer{padding:20px 0}a{color:#465ad1}#error{color:#ab4424}svg{width:32px}details{margin:16px 0}summary{cursor:pointer}button[hidden]{display:none}
+/*CSS*/</style>
+<header><svg viewBox="0 0 36 40" fill="none" stroke="#465ad1" stroke-width="3"><path d="M5 2C5 21 31 19 31 38M31 2C31 21 5 19 5 38M7 7H29M7 33H29M11 13H25M11 27H25"/></svg><b>Helix</b><small>0.1 α</small><button id=teach>Chiron · 小课</button><button id=plan>Chronos · 月历</button><button class=push id=manage>插件</button><button id=settings>连接设置</button></header>
+<dialog id=plugins><h2>内置插件</h2><p><label><input type=checkbox id=ct> Chiron　互动教学</label></p><p><label><input type=checkbox id=cp> Chronos　月度计划</label></p><small>关闭后保留进度与日程。</small><p><button onclick="this.closest('dialog').close()">完成</button></p></dialog>
+<main id=blank hidden><article>两个插件都已关闭。<button id=enable>选择插件</button></article></main>
+<main id=calendar hidden>
+<div class=row><h2 id=month></h2><button id=prev aria-label=上月>‹</button><button id=today>今天</button><button id=after aria-label=下月>›</button><button class="primary push" id=add>＋ 日程</button></div>
+<p><small id=count></small></p>
+<div id=grid></div>
+<small>点击日期添加，点击事项编辑，拖到另一天即可改期。</small>
+<div class=row><h2>本月清单</h2><select class=push id=filter aria-label=分类><option>全部</option><option>考试</option><option>复习</option><option>课程</option><option>其他</option></select></div>
+<div id=list></div></main>
+<dialog id=editor><form id=form>
+<h2>安排日程</h2><label>事项<input id=task required maxlength=120></label>
+<label>日期<input id=date type=date min=1000-01-01 max=9999-12-31 required></label>
+<div class=row><label>时间（留空为全天）<input type=time id=time></label><label>类别<select id=kind><option>复习</option><option>考试</option><option>课程</option><option>其他</option></select></label></div>
+<div class=row><button type=button id=remove>删除</button><button type=button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary>保存</button></div></form></dialog>
+<main id=classroom hidden><div class=row><button id=schedule>安排复习</button><button id=create class="push primary">＋ 新课</button></div><br><div class=row><em id=source></em><small class=push id=status></small></div><h1 id=title></h1><p id=goal></p><nav id=steps></nav>
+<article><h2 id=q></h2><p id=board></p><div id=answers></div><section id=review hidden>
+<label for=answer>先不看答案，用自己的话回应开课时的困惑。</label>
+<textarea id=answer rows=5 placeholder="我原先以为……现在我认为……因为……"></textarea>
+<div class=row><button id=grade class=primary>请老师点评</button><button id=rubric>查看自评要点</button></div>
+<details id=manual><summary>通过 ChatGPT / Gemini 网页点评</summary>
+<button id=askweb>复制点评指令</button>　<a href="https://chatgpt.com/" target=_blank rel=noopener>ChatGPT ↗</a>　<a href="https://gemini.google.com/app" target=_blank rel=noopener>Gemini ↗</a>
+<textarea id=report rows=4 placeholder="把 AI 返回的点评 JSON 粘贴到这里"></textarea><button id=apply>导入点评</button></details>
+<p id=reviewError role=status style="color:#9a4a25"></p>
+<section id=results hidden><h2>老师的反馈</h2><div id=notes></div><button id=retry>按建议再讲一次</button></section>
+<details id=history><summary>之前的复述与点评</summary><div id=past></div></details>
+</section><p id=feedback></p><div class=row><button id=hint>给我提示</button><button id=next class="primary push">继续</button></div></article>
+<footer>Chiron · 0.2　仅供学习，医学内容请对照教材核实。<button id=reset>重学本课</button><button id=demo>示范课</button></footer></main>
+<dialog id=panel><div class=row><h2>连接设置</h2><button class=push onclick="this.closest('dialog').close()">关闭</button></div>
+<p>会员网页模式可直接使用。新课中复制教学指令，去网页版生成课程，再粘贴回 Helix。</p>
+<label>OpenAI 兼容 Base URL<input id=base placeholder="https://你的服务域名/v1"></label>
+<label>模型 ID（按账号可用模型修改）<input id=model></label>
+<label>API Key（仅本页内存，刷新清除）<input id=key type=password autocomplete=off></label>
+<small id=notice></small><p><button id=forget>清空密钥</button> <button class=primary onclick="this.closest('dialog').close()">完成</button></p></dialog>
+<dialog id=lesson><div class=row><h2>先说说你的困惑</h2><button class=push onclick="this.closest('dialog').close()">关闭</button></div>
+<label for=topic>你在学什么？可以附上教材节选</label><textarea id=topic rows=4 placeholder="例如：我总是混淆前负荷和后负荷。也可以粘贴一段教材，勿含患者信息。"></textarea>
+<label for=doubt>你现在怎么理解？哪一步想不通？</label>
+<textarea id=doubt rows=3 placeholder="我以为动脉血都富含氧，所以想不通肺动脉为什么是例外。也可以直接说完全没头绪。"></textarea>
+<button id=generate class=primary>通过 API 生成一节课</button>
+<details open><summary>用 ChatGPT Plus 或 Google AI Pro 网页生成</summary>
+<p><button id=copy>复制教学指令</button>　<a href="https://chatgpt.com/" target=_blank rel=noopener>ChatGPT ↗</a>　<a href="https://gemini.google.com/app" target=_blank rel=noopener>Gemini ↗</a></p>
+<textarea id=data rows=4 placeholder="把 AI 返回的完整 JSON 粘贴到这里"></textarea><button id=load>导入并开始</button></details>
+<small>只保留最近一节课，新课会替换当前进度。API 请求可能收费。</small><p id=error role=alert></p></dialog>
+<script type=module>/*JS*/</script></html>
