@@ -34,3 +34,5 @@ for doctors
 
 
 本版不读写旧版课程与日程。使用 npm test 测试和构建。
+
+[Windows x64 预览版构建与使用](windows/README.md)
