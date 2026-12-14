@@ -160,23 +160,51 @@ header{padding:12px 20px;background:white;border-bottom:1px solid #e8eaf0}
 #studio article{padding:18px}
 #studio [disabled]{cursor:not-allowed}
 #assistantBox #fromChat{font-size:13px;padding:6px;color:var(--blue);background:#eef3fe;margin-top:8px}
+#gallery{width:min(1000px,95vw)}
+#previews{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));margin-top:18px}
+#previews article{padding:13px}
+#previews strong,#previews small{display:block;margin:6px;overflow-wrap:anywhere}
+#previews button{padding:7px;font-size:13px}
+#previews button:nth-child(2){color:white;background:var(--blue)}
+.preview{height:126px;border-radius:14px;background:linear-gradient(135deg,#dfeaff,#c5cbf8);display:grid;grid-template-columns:repeat(4,26px);grid-auto-rows:24px;padding:18px;gap:9px}
+.preview.mint{background:linear-gradient(140deg,#d2ebe8,#9ecbc4)}
+.preview.rose{background:linear-gradient(140deg,#ffe9dc,#dec6e3)}
+.preview.plain{background:#f6f6f6}
+.preview i{background:#499bef;border-radius:6px}
+.preview .link{background:#8071ee}
+.preview .note{background:#ffcc64}
+#layout,.preview{background-size:cover!important;background-position:center!important}
+#launchChoices label{display:block;overflow-wrap:anywhere}
+#launchChoices input,#autoOpen{width:auto;margin-right:10px}
+#icons{position:relative;min-height:300px;align-content:start}
+#icons .positioned{position:absolute;width:108px;z-index:1}
+#icons .tile:hover{z-index:2}
+#topbar #prepare{background:#245ccc;color:white}
+:fullscreen #topbar{background:#fafbff}
+@media(max-width:650px){#icons .positioned{position:relative;left:auto!important;top:auto!important;width:auto}}
 </style>
 <button hidden id=daily title="点击进入工作空间" aria-describedby="dailyHelp"></button><span id=dailyHelp hidden>点击或按回车进入工作空间</span>
-<header id=topbar><button id=returnHome title="回到每日一句">首页</button><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small><select id=spaces aria-label="切换工作空间"></select><button id=newSpace>＋ 空间</button><button id=workflow>协作工坊</button><button id=options>自定义</button><button id=toggleAI>AI 对话</button></header>
-<dialog id=custom><h2>工作空间</h2>
+<header id=topbar><button id=returnHome title="回到每日一句">首页</button><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small><select id=spaces aria-label="切换工作空间"></select><button id=overview>桌面总览</button><button id=prepare class=primary>启动环境</button><button id=workflow>协作工坊</button><button id=options>自定义</button><button id=toggleAI>AI 对话</button><button id=fullscreen>全屏</button></header>
+<dialog id=gallery><div class=row><h2>我的桌面</h2><button class="push primary" id=newSpace>＋ 新桌面</button><button onclick="this.closest('dialog').close()">关闭</button></div>
+<small>进入只切换桌面。启动环境会打开预先选好的网页。</small><div id=previews></div></dialog>
+<dialog id=custom><h2>桌面设置</h2>
 <label>名称<input id=spaceName maxlength=36></label>
 <label>桌面背景<select id=wall><option value=sky>雾蓝</option><option value=mint>松绿</option><option value=rose>暮粉</option><option value=plain>素白</option></select></label>
+<label>本地壁纸<input id=wallpaper type=file accept="image/png,image/jpeg,image/webp"></label>
+<button id=clearPic>恢复预设背景</button><small id=picInfo></small>
+<label>桌面助手指令<textarea id=persona rows=2 maxlength=1200 placeholder="例如：先听我的理解，再通过提问引导我。"></textarea></label>
+<fieldset><legend>启动时打开</legend><div id=launchChoices></div></fieldset>
 <label>AI 对话框<select id=side><option value=right>靠右</option><option value=left>靠左</option><option value=off>隐藏</option></select></label>
 <div class=row><button id=dropSpace>删除空间</button><button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary id=saveSpace>保存</button></div></dialog>
 <dialog id=entry><h2 id=entryHeading></h2><label>名称<input id=itemName maxlength=72></label>
-<label id=linkLabel>网址<input id=itemUrl placeholder="https://…"></label>
+<label id=linkLabel>网址<input id=itemUrl placeholder="https://…"></label><label id=autoLabel><input type=checkbox id=autoOpen> 加入启动环境</label>
 <label id=noteLabel>笔记<textarea id=itemNote rows=7></textarea></label>
 <label id=parentLabel>位置<select id=parentFolder></select></label>
 <div class=row><button id=dropItem>删除</button><button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary id=saveItem>保存</button></div></dialog>
 <div id=layout><div id=content>
 <aside aria-label="工作台导航"><button id=home title="工作台"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></svg>桌面</button><button id=teach title="Chiron"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>小课</button><button id=plan title="Chronos"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M7 3v4m10-4v4M8 15h3"/></svg>月历</button><button id=manage title="插件与桌面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 6h7m-3.5-3.5v7"/></svg>插件</button><button id=settings title="连接设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg>连接</button></aside>
 <main id=workspace hidden aria-label="桌面"><section id=desktop>
-<div class=row><button id=rootFolder>桌面</button><strong id=folderName></strong><button class=push id=folder>＋ 文件夹</button><button id=link>＋ 网页</button><button id=note>＋ 笔记</button></div>
+<div class=row><button id=rootFolder>桌面</button><button id=align>自动排列</button><strong id=folderName></strong><button class=push id=folder>＋ 文件夹</button><button id=link>＋ 网页</button><button id=note>＋ 笔记</button></div>
 <div id=icons></div></section><section id=launcher>
 <div id=searchBox><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
 <input type=search id=findPlugin placeholder="搜索插件或功能" aria-label="搜索插件或功能" autocomplete=off><kbd>Ctrl K</kbd></div>
@@ -329,11 +357,12 @@ function syncDesk(){
  for(const w of library.spaces)choice($("spaces"),w.id,w.name)
  $("spaces").value=currentSpace.id
  $("layout").className=currentSpace.wall+" "+currentSpace.side
+ applyWallpaper($("layout"),currentSpace)
  $("assistantBox").hidden=currentSpace.side==="off"
  $("toggleAI").textContent=currentSpace.side==="off"?"展开 AI":"收起 AI"
  $("message").value=currentSpace.draft
  $("chatSpace").textContent=currentSpace.name+" · 独立对话"
- $("chatInfo").textContent="通过连接设置中的 API 发送最近 8 条消息，请勿输入隐私资料。"
+ $("chatInfo").textContent="通过连接设置中的 API 发送桌面指令和最近 8 条消息，请勿输入隐私资料。"
  for(const key of ["resume","upcoming","favBar","searchBar"])$(key).checked=prefs[key]
  paintChat()
 }
@@ -357,6 +386,7 @@ function configure(fresh){
  $("dropSpace").hidden=fresh||currentSpace.id==="all"
  $("wall").value=fresh?"sky":currentSpace.wall
  $("side").value=fresh?"right":currentSpace.side
+ setupAppearance(fresh)
  $("custom").showModal()
 }
 $("newSpace").onclick=()=>configure(true)
@@ -364,9 +394,14 @@ $("options").onclick=()=>configure(false)
 $("saveSpace").onclick=()=>{
  const name=$("spaceName").value.trim()
  if(!name||library.spaces.some(w=>(creating||w!==currentSpace)&&w.name===name))return alert("请填写不重复的空间名。")
+ const previous=JSON.stringify(library)
  const w=creating?makeSpace(crypto.randomUUID(),name):currentSpace
  Object.assign(w,{name,wall:$("wall").value,side:$("side").value})
+ Object.assign(w,{picture:nextPicture,persona:$("persona").value.trim(),launch:[...launchDraft]})
  if(creating)library.spaces.push(w)
+ if(!storeDesk()){
+  library=JSON.parse(previous);currentSpace=library.spaces.find(x=>x.id===library.selected);return
+ }
  $("custom").close()
  if(creating)enterSpace(w.id)
  else{storeDesk();syncDesk()}
@@ -385,6 +420,7 @@ function editItem(kind,i){
  $("itemName").value=itemEdit.name
  $("itemNote").value=i?.text||""
  $("itemUrl").value=i?.url||""
+ $("autoLabel").hidden=kind!=="link";$("autoOpen").checked=!!i&&!!currentSpace.launch?.includes(i.id)
  $("linkLabel").hidden=kind!=="link";$("noteLabel").hidden=kind!=="note"
  $("dropItem").hidden=!i;$("parentLabel").hidden=kind==="folder"
  $("parentFolder").replaceChildren();choice($("parentFolder"),"","桌面")
@@ -400,14 +436,20 @@ function webUrl(value){
 }
 $("saveItem").onclick=()=>{
  const name=$("itemName").value.trim()
- if(!name)return $("itemName").focus()
+ if(!name&&itemEdit.kind!=="link")return $("itemName").focus()
  if(itemEdit.kind==="link"){
   try{itemEdit.url=webUrl($("itemUrl").value)}catch{return alert("请填写有效的 http 或 https 网址。")}
  }
  if(itemEdit.kind==="note")itemEdit.text=$("itemNote").value
- itemEdit.name=name
+ itemEdit.name=name||new URL(itemEdit.url).hostname
+ if(itemEdit.parent!==$("parentFolder").value)delete itemEdit.pos
  itemEdit.parent=itemEdit.kind==="folder"?"":$("parentFolder").value
  if(!itemEdit.id){itemEdit.id=crypto.randomUUID();currentSpace.items.push(itemEdit)}
+ if(itemEdit.kind==="link"){
+  const ids=new Set(currentSpace.launch)
+  if($("autoOpen").checked)ids.add(itemEdit.id);else ids.delete(itemEdit.id)
+  currentSpace.launch=[...ids]
+ }
  if(storeDesk()){$("entry").close();drawDesk()}
 }
 $("dropItem").onclick=()=>{
@@ -419,6 +461,7 @@ $("dropItem").onclick=()=>{
 function dropOn(target){
  if(!dragItem||dragItem===target)return
  const arr=currentSpace.items
+ delete dragItem.pos
  if(target?.kind==="folder"&&dragItem.kind!=="folder")dragItem.parent=target.id
  else if(!target)dragItem.parent=""
  else{
@@ -449,8 +492,8 @@ function drawDesk(){
   tile.ondragstart=e=>{dragItem=x;e.dataTransfer.setData("text/plain",x.id)}
   tile.ondragover=e=>e.preventDefault()
   tile.ondragend=()=>dragItem=null
-  tile.ondrop=e=>{e.preventDefault();dropOn(x)}
-  grid.append(tile)
+  tile.ondrop=e=>{e.preventDefault();e.stopPropagation();dropOn(x)}
+  placeIcon(tile,x);grid.append(tile)
  }
 }
 const pending=new Set()
@@ -481,9 +524,9 @@ $("send").onclick=async()=>{
  const w=currentSpace,input=$("message").value,text=input.trim()
  if(!text||pending.has(w))return
  pending.add(w);paintChat();$("chatInfo").textContent="思考中…"
- const request={space:w.name,history:w.chat.slice(-8),question:text}
+ const request={instructions:w.persona||"",space:w.name,history:w.chat.slice(-8),question:text}
  try{
-  const reply=await core.ask("作为医学生的学习助手，简明解释并用一个问题检查理解。不要提供个人诊疗建议。对话数据："+JSON.stringify(request))
+  const reply=await core.ask("作为医学生的学习助手，简明解释并用一个问题检查理解。不要提供个人诊疗建议。请遵循 instructions 中的教学偏好。对话数据："+JSON.stringify(request))
   if(!library.spaces.includes(w))return
   w.chat.push({role:"user",text},{role:"assistant",text:reply})
   if(w.draft===input)w.draft=""
@@ -1109,6 +1152,138 @@ $("fromChat").onclick=()=>{
   Object.assign(st,{goal:question,draft:"",name:"",advice:""});storeDesk()
  }
  showStudio("plan")
+}
+
+// Browser fullscreen keeps the same DOM, drafts and timers alive.
+function syncScreen(){
+ $("fullscreen").textContent=document.fullscreenElement?"退出全屏":"全屏"
+}
+$("fullscreen").onclick=async()=>{
+ try{
+  if(document.fullscreenElement)await document.exitFullscreen()
+  else await document.documentElement.requestFullscreen()
+ }catch{alert("当前浏览器未允许网页全屏。可尝试按 F11 切换。")}
+ syncScreen()
+}
+document.onfullscreenchange=syncScreen
+
+let nextPicture="",launchDraft=new Set(),imageTicket=0
+function applyWallpaper(el,w){
+ if(!el.style)return
+ el.style.backgroundImage=w.picture?.startsWith("data:image/jpeg;base64,")?
+  'linear-gradient(#ffffff44,#ffffff55),url("'+w.picture+'")':""
+}
+function websites(w){
+ return [...w.items.filter(x=>x.kind==="link"),...(w.studio?.tools||[]).filter(t=>t.url)]
+}
+function launchUrls(w){
+ return [...new Set(websites(w).filter(t=>w.launch?.includes(t.id)).map(t=>webUrl(t.url)))]
+}
+function visit(w,launch=false){
+ const urls=launch?launchUrls(w):[]
+ if(urls.length>1&&!confirm("准备打开以下网页，浏览器可能会拦截多个弹窗。\n"+urls.join("\n")))return
+ $("gallery").close()
+ if(currentSpace!==w)enterSpace(w.id)
+ else if(prefs.home)switchTo("home")
+ if(!launch)return
+ if(!urls.length){configure(false);return}
+ for(const url of urls)openLink({url})
+}
+$("prepare").onclick=()=>visit(currentSpace,true)
+function setupAppearance(fresh){
+ imageTicket++
+ nextPicture=fresh?"":currentSpace.picture||""
+ $("wallpaper").value="";$("saveSpace").disabled=false
+ $("picInfo").textContent=nextPicture?" 正在使用本地壁纸":" 图片仅保存在本机"
+ $("persona").value=fresh?"":currentSpace.persona||""
+ launchDraft=new Set(fresh?[]:currentSpace.launch)
+ const list=$("launchChoices")
+ list.replaceChildren()
+ for(const t of fresh?[]:websites(currentSpace)){
+  const row=document.createElement("label"),box=document.createElement("input")
+  box.type="checkbox";box.checked=launchDraft.has(t.id)
+  box.onchange=()=>box.checked?launchDraft.add(t.id):launchDraft.delete(t.id)
+  row.textContent=t.name+" · "+new URL(t.url).hostname
+  row.prepend(box);list.append(row)
+ }
+ if(!list.children.length)list.textContent="先在桌面添加网页，勾选「加入启动环境」。"
+}
+$("clearPic").onclick=()=>{
+ imageTicket++;nextPicture="";$("wallpaper").value=""
+ $("saveSpace").disabled=false;$("picInfo").textContent=" 保存后应用预设背景"
+}
+$("wallpaper").onchange=async()=>{
+ const file=$("wallpaper").files[0]
+ if(!file)return
+ const ticket=++imageTicket
+ $("saveSpace").disabled=true
+ try{
+  if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>12000000)throw Error()
+  const img=await createImageBitmap(file)
+  if(ticket!==imageTicket){img.close();return}
+  const canvas=document.createElement("canvas"),k=Math.min(1,1440/Math.max(img.width,img.height))
+  canvas.width=Math.max(1,Math.round(img.width*k));canvas.height=Math.max(1,Math.round(img.height*k))
+  canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height)
+  img.close()
+  nextPicture=canvas.toDataURL("image/jpeg",.72)
+  $("picInfo").textContent=" 已压缩，保存后生效"
+ }catch{if(ticket===imageTicket)$("picInfo").textContent=" 请选择 12 MB 以内的 PNG、JPEG 或 WebP"}
+ finally{if(ticket===imageTicket)$("saveSpace").disabled=false}
+}
+function copyDesk(w){
+ const name=prompt("新桌面名称（复制壁纸、网页、文件夹、助手指令和插件偏好，不复制笔记、对话或日程）",w.name+" 副本")?.trim()
+ if(!name)return
+ if(name.length>36||library.spaces.some(x=>x.name===name))return alert("名称重复或超过 36 字。")
+ const d=makeSpace(crypto.randomUUID(),name)
+ for(const key of ["picture","wall","side","persona"])d[key]=w[key]
+ d.items=structuredClone(w.items.filter(i=>i.kind!=="note"))
+ const tools=structuredClone(w.studio?.tools||[])
+ studioState(d).tools=tools
+ d.launch=[...(w.launch||[])]
+ library.spaces.push(d)
+ if(!storeDesk()){library.spaces.pop();return}
+ persist("hx.plugins."+d.id,load(w.id==="all"?"hx.plugins":"hx.plugins."+w.id,{}))
+ showGallery()
+}
+function showGallery(){
+ const grid=$("previews");grid.replaceChildren()
+ for(const w of library.spaces){
+  const card=document.createElement("article"),pic=document.createElement("div")
+  pic.className="preview "+w.wall
+  applyWallpaper(pic,w)
+  for(const x of w.items.filter(i=>!i.parent).slice(0,8)){
+   const dot=document.createElement("i");dot.className=x.kind;dot.title=x.name;pic.append(dot)
+  }
+  const title=document.createElement("strong"),summary=document.createElement("small")
+  title.textContent=(w===currentSpace?"● ":"")+w.name
+  summary.textContent=w.items.length+" 项 · "+launchUrls(w).length+" 个启动网页"
+  const buttons=document.createElement("div");buttons.className="row"
+  buttons.append(makeButton("进入桌面",()=>visit(w)),makeButton("启动环境",()=>visit(w,true)),makeButton("复制",()=>copyDesk(w)))
+  card.append(pic,title,summary,buttons);grid.append(card)
+ }
+ if(!$("gallery").open)$("gallery").showModal()
+}
+$("overview").onclick=showGallery
+$("newSpace").onclick=()=>{$("gallery").close();configure(true)}
+function placeIcon(tile,x){
+ if(!x.pos||!tile.style)return
+ tile.style.left="calc("+100*x.pos.x+"% - "+x.pos.x*108+"px)"
+ tile.style.top=x.pos.y+"px"
+ tile.className+=" positioned"
+}
+$("icons").ondragover=e=>e.preventDefault()
+$("icons").ondrop=e=>{
+ e.preventDefault()
+ if(!dragItem)return
+ const grid=$("icons"),rect=grid.getBoundingClientRect()
+ dragItem.pos={x:Math.min(1,Math.max(0,(e.clientX-rect.left-54)/Math.max(1,rect.width-108))),
+ y:Math.max(0,Math.round(e.clientY-rect.top-42))}
+ dragItem=null;storeDesk();drawDesk()
+}
+
+$("align").onclick=()=>{
+ for(const x of currentSpace.items)if(x.parent===folderId)delete x.pos
+ storeDesk();drawDesk()
 }
 
 const registry=[

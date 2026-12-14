@@ -1,6 +1,8 @@
 const html=require('fs').readFileSync('Helix.html','utf8')
 const code=html.split('<script type=module>')[1].split('</script>')[0]
 const mocks=`
+const crypto=require("node:crypto")
+const prompt=()=>"复制课桌"
 const assert=require('assert'),elements={},localStorage={}
 function element(){return {prepend(b){this.children.unshift(b)},focus(){},children:[],value:'',append(b){this.children.push(b)},replaceChildren(...args){this.children=args},close(){this.open=false},showModal(){this.open=true}}}
 const document={getElementById:id=>elements[id]??=element(),createElement:element},confirm=()=>true
@@ -175,6 +177,37 @@ $("answer").value='更好的回答';$("answer").oninput();assert(grading().inclu
  assert.equal(st.run.log.filter(l=>l.skipped).length,1)
  assert($("finishStep").hidden)
  console.log("PASS · resource selection, stale response guards, plan validation, 30 min routine, resume and completion")
+ const originalSpace=currentSpace
+ const draftBefore=s.draft
+ document.documentElement={requestFullscreen:async()=>{document.fullscreenElement=true}}
+ document.exitFullscreen=async()=>{document.fullscreenElement=null}
+ await $("fullscreen").onclick()
+ assert.equal($("fullscreen").textContent,"退出全屏")
+ await $("fullscreen").onclick()
+ assert.equal($("fullscreen").textContent,"全屏")
+ assert.equal(currentSpace,originalSpace)
+ assert.equal(s.draft,draftBefore)
+ const web={id:"deskURL",kind:"link",name:"Study",url:"https://example.org/private",parent:""}
+ currentSpace.items.push(web,{...web,id:"copyURL"})
+ currentSpace.launch=["deskURL","copyURL"]
+ assert.equal(launchUrls(currentSpace).length,1)
+ let opened=0
+ const openBefore=openLink
+ openLink=()=>opened++
+ showGallery();visit(currentSpace)
+ assert.equal(opened,0)
+ visit(currentSpace,true)
+ assert.equal(opened,1)
+ openLink=openBefore
+ copyDesk(currentSpace)
+ const cloned=library.spaces.at(-1)
+ assert.equal(cloned.name,"复制课桌")
+ assert.equal(cloned.chat.length,0)
+ assert(!cloned.items.some(x=>x.kind==="note"))
+ assert.equal(cloned.studio.habits.length,0)
+ cloned.items[0].name="独立修改"
+ assert.notEqual(cloned.items[0].name,currentSpace.items[0].name)
+ console.log("PASS · fullscreen state, launch vs enter, deduplication and copy isolation")
  console.log("PASS · calendar, plugin toggles, lessons, feedback, API error recovery")
 })
 `
