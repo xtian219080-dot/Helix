@@ -135,3 +135,27 @@ header{padding:12px 20px;background:white;border-bottom:1px solid #e8eaf0}
 }
 #daily:focus-visible{outline:none}
 #daily:hover{color:#192c4d}
+#workflow{background:#e9efff;color:#214dab}
+#studio{width:min(740px,96vw);padding:clamp(16px,3vw,32px)}
+#studio .modes{margin:18px 0;padding:4px;gap:4px;background:#edf0f6;border-radius:15px}
+.modes button{flex:1;border:0;background:none;padding:8px 2px;white-space:nowrap}
+.modes button.selected{color:var(--blue);background:white;box-shadow:0 2px 6px #23365614}
+#studio .row{gap:7px}
+#studio button{font-size:14px}
+#studio small{display:block;margin:8px 0}
+#studioMsg{color:#8a4822;margin-bottom:0}
+#studio .line{padding:12px 0;display:flex;gap:7px;align-items:center;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#studio .line span{flex:1;min-width:110px;overflow-wrap:anywhere;white-space:pre-line}
+#studio .line button,#runLinks button{padding:5px 10px}
+#studio input[type=checkbox]{width:18px;height:18px;margin:0 5px 0 0}
+#addTool{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:16px 0}
+#addTool input{min-width:0;margin:0}
+#toolRows,#routineRows{margin-bottom:16px}
+#studio progress{width:100%;height:8px;accent-color:var(--blue);margin:14px 0}
+#studio h2,#studio strong{overflow-wrap:anywhere}
+#studio textarea{font-size:15px}
+#studio #adviceText:not(:empty),#guidance:not(:empty){background:#eef3fe;border-radius:14px;padding:14px}
+#runLinks button{margin:0 5px 5px 0}
+#studio article{padding:18px}
+#studio [disabled]{cursor:not-allowed}
+#assistantBox #fromChat{font-size:13px;padding:6px;color:var(--blue);background:#eef3fe;margin-top:8px}

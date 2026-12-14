@@ -1,7 +1,7 @@
 <!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Helix</title>
 <style>/*CSS*/</style>
 <button hidden id=daily title="点击进入工作空间" aria-describedby="dailyHelp"></button><span id=dailyHelp hidden>点击或按回车进入工作空间</span>
-<header id=topbar><button id=returnHome title="回到每日一句">首页</button><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small><select id=spaces aria-label="切换工作空间"></select><button id=newSpace>＋ 空间</button><button id=options>自定义</button><button id=toggleAI>AI 对话</button></header>
+<header id=topbar><button id=returnHome title="回到每日一句">首页</button><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small><select id=spaces aria-label="切换工作空间"></select><button id=newSpace>＋ 空间</button><button id=workflow>协作工坊</button><button id=options>自定义</button><button id=toggleAI>AI 对话</button></header>
 <dialog id=custom><h2>工作空间</h2>
 <label>名称<input id=spaceName maxlength=36></label>
 <label>桌面背景<select id=wall><option value=sky>雾蓝</option><option value=mint>松绿</option><option value=rose>暮粉</option><option value=plain>素白</option></select></label>
@@ -76,8 +76,48 @@
 </div>
 <section id=assistantBox>
 <div class=row><strong>✧　学习助手</strong><button class=push id=clearChat>清空</button><button id=hideChat aria-label="收起对话">×</button></div>
-<small id=chatSpace></small><div id=messages aria-live=polite></div>
+<button id=fromChat>用当前问题制定协作方案 ↗</button><small id=chatSpace></small><div id=messages aria-live=polite></div>
 <textarea id=message rows=3 placeholder="说说你卡在哪里…"></textarea>
 <div class=row><small>Ctrl + Enter</small><button id=send class="push primary">发送 ↑</button></div>
 <small id=chatInfo role=status></small></section></div>
+<dialog id=studio>
+<div class=row><strong id=studioName></strong><button class=push onclick="this.closest('dialog').close()">关闭</button></div>
+<div class="row modes"><button id=resTab>资源</button><button id=planTab>协作方案</button><button id=runTab>我的习惯</button></div>
+<section id=resPane>
+<h2>准备工作环境</h2>
+<small>勾选本次可用的工具或材料。已选网页可一起打开，桌面网页也会出现在这里。</small>
+<form id=addTool>
+<input required id=toolTitle placeholder="资源名，如 Gemini Notebook" maxlength=60 aria-label="资源名">
+<input id=toolUse placeholder="用途，如核对教材页码" maxlength=140 aria-label="用途">
+<input id=toolUrl placeholder="网页地址，纸质教材等可留空" aria-label="网页地址">
+<button>＋ 登记资源</button></form>
+<div id=toolRows></div>
+<div class=row><button id=launchAll>一键准备</button><button class="primary push" id=toPlan>制定方案 →</button></div>
+<small>若浏览器限制弹窗，可单独点击各资源的「打开」。</small></section>
+<section id=planPane>
+<label>目标与限制<textarea id=objective rows=2 placeholder="例如：我有 30 分钟，想独立讲清肺循环。先让我尝试，再由 AI 纠错。"></textarea></label>
+<small id=using></small>
+<div class=row><button id=advice>询问资源顾问</button><button id=propose class=primary>AI 起草 / 修订</button><button id=example>离线模板</button></div>
+<p id=adviceText></p>
+<label>分工草稿 · 每行一步，格式为「角色 | 分钟 | 行动」
+<textarea id=outline rows=6 placeholder="我 | 5 | 写下自己的理解&#10;AI | 5 | 提一个检验理解的问题&#10;协作 | 10 | 回答并核对教材"></textarea></label>
+<details><summary>用网页版 AI 制定方案</summary><button id=copyPlan>复制规划指令</button>　<a target=_blank rel=noopener href="https://chatgpt.com">ChatGPT</a> · <a target=_blank rel=noopener href="https://gemini.google.com/app">Gemini</a>
+<small> 将回答粘贴到分工草稿，检查后保存。</small><textarea id=manualCopy hidden readonly></textarea></details>
+<input id=routineName placeholder="为习惯命名，如 30 分钟主动回忆" maxlength=60 aria-label="习惯名称">
+<div class=row><small id=duration></small><button id=saveRoutine class="primary push">存为新习惯</button></div>
+<small>规划请求包含目标、勾选的名称及用途、现有建议和草稿。更换资源后，请检查旧文本是否仍提到原资源。<button id=preview>预览请求</button><textarea hidden readonly id=previewText rows=6></textarea></small>
+</section>
+<section id=runPane><div id=routineRows></div>
+<article id=activeRun hidden>
+<div class=row><strong id=runName></strong><small class=push id=runProgress></small></div>
+<progress id=runBar></progress>
+<h2 id=instruction></h2><div id=runLinks></div>
+<textarea id=reflection rows=3 placeholder="写下你的回答、疑问或成果，暂停后可继续"></textarea>
+<div class=row><button id=coach>请 AI 协助本步</button><button id=stepCopy>复制本步指令</button></div>
+<small>本步协助会发送目标、当前步骤、当前及上一步的笔记和本习惯绑定的资源名。请勿输入患者资料。</small><p id=guidance></p><textarea id=stepFallback hidden readonly></textarea>
+<div class=row><button id=pauseRun>暂停</button><button id=skipStep>跳过</button><button class="primary push" id=finishStep>完成这一步</button></div>
+<details><summary>本轮记录</summary><p id=runLog></p></details>
+</article></section>
+<p id=studioMsg role=status></p>
+</dialog>
 <script type=module>/*JS*/</script></html>

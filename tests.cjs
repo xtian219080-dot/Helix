@@ -2,7 +2,7 @@ const html=require('fs').readFileSync('Helix.html','utf8')
 const code=html.split('<script type=module>')[1].split('</script>')[0]
 const mocks=`
 const assert=require('assert'),elements={},localStorage={}
-function element(){return {focus(){},children:[],value:'',append(b){this.children.push(b)},replaceChildren(...args){this.children=args},close(){this.open=false},showModal(){this.open=true}}}
+function element(){return {prepend(b){this.children.unshift(b)},focus(){},children:[],value:'',append(b){this.children.push(b)},replaceChildren(...args){this.children=args},close(){this.open=false},showModal(){this.open=true}}}
 const document={getElementById:id=>elements[id]??=element(),createElement:element},confirm=()=>true
 document.createTextNode=x=>x
 localStorage.getItem=k=>localStorage[k]
@@ -125,6 +125,56 @@ $("answer").value='更好的回答';$("answer").oninput();assert(grading().inclu
  dragItem=a.items[1];dropOn(null)
  assert.equal(a.items[1].parent,"")
  console.log("PASS · isolated workspace data, delayed chat, calendar merge, folder moves")
+ assert.throws(()=>parseOutline("AI | -3 | 不合法"))
+ assert.throws(()=>parseOutline("AI | 0 | 无时长"))
+ assert.equal(parseOutline("协作｜10｜核对").length,1)
+ const st=studioState()
+ st.tools.push({id:"one",name:"资源甲",url:"https://example.org/private",use:"复述"},{id:"two",name:"资源乙"})
+ st.goal="复习";st.selected=["one"]
+ const request=planPrompt("advice")
+ assert(request.includes("资源甲")&&!request.includes("资源乙")&&!request.includes("private"))
+ showStudio("res")
+ assert.equal($("toolRows").children.length,2)
+ $("toPlan").onclick()
+ $("example").onclick()
+ assert.equal(parseOutline(st.draft).reduce((n,x)=>n+x.minutes,0),30)
+ fetch=async()=>({ok:true,json:async()=>({choices:[{message:{content:"无效的模型输出"}}]})})
+ const safe=st.draft
+ await $("propose").onclick()
+ assert.equal(st.draft,safe)
+ fetch=()=>new Promise(resolve=>complete=resolve)
+ const late=$("propose").onclick()
+ st.draft="我 | 1 | 自己修改"
+ complete({ok:true,json:async()=>({choices:[{message:{content:"AI | 1 | 回答"}}]})})
+ await late
+ assert.equal(st.draft,"我 | 1 | 自己修改")
+ st.draft=safe
+ $("saveRoutine").onclick()
+ assert.equal(st.habits.length,1)
+ begin(st.habits[0])
+ $("reflection").value="问题";$("reflection").oninput()
+ $("pauseRun").onclick();advance(false)
+ assert.equal(st.run.index,0)
+ const stored=load("hx.spaces",null).spaces.find(w=>w.id==="a")
+ assert(stored.studio.run.paused)
+ $("studio").close()
+ enterSpace("b")
+ assert.equal(studioState().habits.length,0)
+ enterSpace("a")
+ showStudio("run")
+ assert.equal($("reflection").value,"问题")
+ $("pauseRun").onclick();advance(false)
+ assert(stepPrompt(st.run).includes("问题"))
+ const assist=$("coach").onclick()
+ advance(true)
+ complete({ok:true,json:async()=>({choices:[{message:{content:"晚到的反馈"}}]})})
+ await assist
+ assert.equal(st.run.reply,"")
+ for(let i=0;i<3;i++)advance(false)
+ assert.equal(st.run.log.length,5)
+ assert.equal(st.run.log.filter(l=>l.skipped).length,1)
+ assert($("finishStep").hidden)
+ console.log("PASS · resource selection, stale response guards, plan validation, 30 min routine, resume and completion")
  console.log("PASS · calendar, plugin toggles, lessons, feedback, API error recovery")
 })
 `
