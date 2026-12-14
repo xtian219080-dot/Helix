@@ -37,10 +37,10 @@ function refreshLauncher(){
  const term=$("findPlugin").value.trim()
  $("searchBox").hidden=!prefs.searchBar
  $("favGroup").hidden=!prefs.favBar&&!term
- $("launcher").hidden=!prefs.favBar&&!prefs.searchBar
+ $("launcher").hidden=false
  $("customize").hidden=!!term
  $("customize").textContent=editingPins?"完成":"编辑"
- $("favTitle").textContent=term?"搜索结果":editingPins?"选择常用插件":"常用插件"
+ $("favTitle").textContent=term?"搜索结果":editingPins?"选择常用工具":"常用工具"
  const list=$("shortcuts")
  list.replaceChildren()
  for(const p of matchingPlugins(term)){
@@ -59,7 +59,7 @@ function refreshLauncher(){
   }else b.onclick=()=>switchTo(p.id)
   list.append(b)
  }
- $("emptyHint").textContent=list.children.length?"":term?"未找到已启用的插件，试试「教学」或「日历」。":editingPins?"请先在插件设置中启用工具。":"点击编辑，选择常用插件。"
+ $("emptyHint").textContent=list.children.length?"":term?"未找到已启用的工具，试试「教学」或「日历」。":editingPins?"请先在工具设置中启用工具。":"点击编辑，选择常用工具。"
 }
 $("customize").onclick=()=>{editingPins=!editingPins;refreshLauncher()}
 $("findPlugin").oninput=()=>{editingPins=false;refreshLauncher()}
@@ -79,6 +79,6 @@ document.onkeydown=e=>{
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&$("daily").hidden&&prefs.home&&prefs.searchBar&&!document.querySelector("dialog[open]")){
   e.preventDefault()
   switchTo("home")
-  $("findPlugin").focus()
+  $("launcher").showModal();$("findPlugin").focus()
  }
 }

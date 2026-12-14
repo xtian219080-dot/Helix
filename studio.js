@@ -165,7 +165,7 @@ $("saveRoutine").onclick=()=>{
 function begin(h){
  const st=studioState()
  if(st.run&&!confirm("替换当前一轮的进度和记录？已保存的习惯模板会保留。"))return
- st.run={habit:h,index:0,notes:"",reply:"",log:[],paused:false}
+ st.run={habit:h,since:Date.now(),elapsed:0,index:0,notes:"",reply:"",log:[],paused:false}
  storeDesk();drawRun()
 }
 function stepPrompt(run){
@@ -178,7 +178,7 @@ function advance(skipped){
  const r=studioState().run,t=r.habit.steps[r.index]
  if(!t||r.paused)return
  r.log.push({task:t.task,skipped,notes:r.notes,reply:r.reply})
- r.index++;r.notes="";r.reply=""
+ r.index++;r.elapsed=0;r.since=Date.now();r.notes="";r.reply=""
  storeDesk();drawRun()
 }
 function drawRun(){
@@ -216,7 +216,10 @@ function drawRun(){
  for(const id of ["finishStep","skipStep","coach","stepCopy","reflection"])$(id).hidden=!t||r.paused
 }
 $("reflection").oninput=()=>{studioState().run.notes=$("reflection").value;storeDesk()}
-$("pauseRun").onclick=()=>{const r=studioState().run;r.paused=!r.paused;storeDesk();drawRun()}
+$("pauseRun").onclick=()=>{const r=studioState().run
+ if(!r.paused&&r.since)r.elapsed=(r.elapsed||0)+Math.max(0,Date.now()-r.since)
+ r.paused=!r.paused;r.since=r.paused?null:Date.now()
+ storeDesk();drawRun()}
 $("skipStep").onclick=()=>advance(true)
 $("finishStep").onclick=()=>advance(false)
 $("stepCopy").onclick=()=>copyInstruction(stepPrompt(studioState().run),"stepFallback")

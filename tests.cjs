@@ -4,7 +4,7 @@ const mocks=`
 const crypto=require("node:crypto")
 const prompt=()=>"复制课桌"
 const assert=require('assert'),elements={},localStorage={}
-function element(){return {prepend(b){this.children.unshift(b)},focus(){},children:[],value:'',append(b){this.children.push(b)},replaceChildren(...args){this.children=args},close(){this.open=false},showModal(){this.open=true}}}
+function element(){return {removeAttribute(){},prepend(b){this.children.unshift(b)},focus(){},children:[],value:'',append(b){this.children.push(b)},replaceChildren(...args){this.children=args},close(){this.open=false},showModal(){this.open=true}}}
 const document={getElementById:id=>elements[id]??=element(),createElement:element},confirm=()=>true
 document.createTextNode=x=>x
 localStorage.getItem=k=>localStorage[k]
@@ -16,6 +16,13 @@ document.getElementById=id=>elements[id]
 elements.filter.value="全部"
 `
 const checks=`
+assert.equal($("daily").hidden===true,false)
+const tick={habit:{name:"Study",steps:[{minutes:5,who:"我"}]},index:0,since:10000}
+assert.equal(remaining(tick,70000),"04:00")
+assert.equal(remaining({...tick,paused:true,elapsed:90000},999999),"03:30")
+assert.equal(remaining(tick,999999),"00:00")
+assert.equal(habitLabel({...tick,index:1}),"")
+
 assert($("layout").hidden && $("topbar").hidden && !$("daily").hidden)
 assert.equal(dailyLine(new Date(2026,11,31,1)),dailyLine(new Date(2026,11,31,23)))
 assert.notEqual(dailyLine(new Date(2026,11,31,23)),dailyLine(new Date(2027,0,1)))
@@ -26,6 +33,10 @@ assert(!$("daily").hidden)
 $("daily").onclick()
 $("welcome").checked=false;$("welcome").onchange();assert.strictEqual(load("hx.welcome",true),false)
 
+$("deskList").onclick();assert($("gallery").open);$("gallery").close()
+$("resources").onclick();assert($("resourceMenu").open);$("resourceMenu").close()
+$("quick").onclick();assert($("launcher").open)
+$("launcher").close()
 assert.equal($("shortcuts").children.length,2)
 $("customize").onclick()
 $("shortcuts").children[0].onclick()
@@ -42,7 +53,7 @@ $("findPlugin").onkeydown({key:"Enter"})
 assert(!$("classroom").hidden)
 $("home").onclick()
 for(const key of ["searchBar","favBar"]){$(key).checked=false;$(key).onchange()}
-assert($("launcher").hidden)
+assert($("searchBox").hidden&&$("favGroup").hidden)
 for(const key of ["searchBar","favBar"]){$(key).checked=true;$(key).onchange()}
 assert(!$("launcher").hidden)
 

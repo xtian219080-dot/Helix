@@ -1,6 +1,6 @@
 // Flat workspaces. The global workspace keeps the original v0.1 storage keys.
 function makeSpace(id,name){
- return {id,name,wall:"sky",side:"right",items:[],chat:[],draft:""}
+ return {id,name,wall:"coast",side:"off",items:[],chat:[],draft:""}
 }
 let library=load("hx.spaces",null)||{selected:"all",spaces:[makeSpace("all","全局空间")]}
 let currentSpace=library.spaces.find(w=>w.id===library.selected)||library.spaces[0]
@@ -26,7 +26,7 @@ function syncDesk(){
  $("layout").className=currentSpace.wall+" "+currentSpace.side
  applyWallpaper($("layout"),currentSpace)
  $("assistantBox").hidden=currentSpace.side==="off"
- $("toggleAI").textContent=currentSpace.side==="off"?"展开 AI":"收起 AI"
+ $("toggleAI").title=currentSpace.side==="off"?"展开 AI · Ctrl /":"收起 AI"
  $("message").value=currentSpace.draft
  $("chatSpace").textContent=currentSpace.name+" · 独立对话"
  $("chatInfo").textContent="通过连接设置中的 API 发送桌面指令和最近 8 条消息，请勿输入隐私资料。"
@@ -36,7 +36,7 @@ function syncDesk(){
 function enterSpace(id){
  const dest=library.spaces.find(w=>w.id===id)
  if(!dest)return
- currentSpace=dest;library.selected=id;storeDesk()
+ $("assistantBox").removeAttribute("style");currentSpace=dest;library.selected=id;storeDesk()
  folderId="";dragItem=null;dragging=null;lessonRequest++
  for(const key of ["topic","doubt","data","report","answer"])$(key).value=""
  prefs=preferences();events=visibleEvents();$("filter").value="全部"
@@ -51,8 +51,8 @@ function configure(fresh){
  $("spaceName").value=fresh?"":currentSpace.name
  $("spaceName").disabled=!fresh&&currentSpace.id==="all"
  $("dropSpace").hidden=fresh||currentSpace.id==="all"
- $("wall").value=fresh?"sky":currentSpace.wall
- $("side").value=fresh?"right":currentSpace.side
+ $("wall").value=fresh?"coast":currentSpace.wall
+ $("side").value=fresh?"off":currentSpace.side
  setupAppearance(fresh)
  $("custom").showModal()
 }
@@ -142,6 +142,7 @@ $("rootFolder").ondragover=e=>e.preventDefault()
 $("rootFolder").ondrop=e=>{e.preventDefault();dropOn(null)}
 function drawDesk(){
  const w=currentSpace,grid=$("icons")
+ $("crumb").hidden=!folderId
  $("folderName").textContent=w.items.find(x=>x.id===folderId)?.name||""
  $("folder").hidden=!!folderId
  grid.replaceChildren()

@@ -3,14 +3,15 @@ const registry=[
  {id:"teach",name:"Chiron",label:"互动小课",tags:"老师 教学 复述 学习 教师 讲解 答疑",toggle:"ct",view:"classroom"},
  {id:"plan",name:"Chronos",label:"月历",tags:"日历 计划 考试 日程 时间 复习",toggle:"cp",view:"calendar",activate:draw}
 ]
-function preferences(){return {searchBar:true,favBar:true,pins:["teach","plan"],home:true,teach:true,plan:true,resume:false,upcoming:false,...load(scoped("hx.plugins"),{})}}
+function preferences(){return {searchBar:true,favBar:true,pins:["teach","plan"],home:true,teach:true,plan:true,resume:false,upcoming:false,...load(scoped("hx.plugins"),{}),home:true}}
 let prefs=preferences()
 function switchTo(id){
+ if($("launcher").open)$("launcher").close()
  const enabled=registry.filter(p=>prefs[p.id])
  const active=enabled.find(p=>p.id===id)||enabled[0]
  if(active&&active.id!=="home")prefs.lastTool=active.id
  prefs.current=active?.id
- $("location").textContent=({home:"桌面",teach:"Chiron",plan:"Chronos"})[prefs.current]||"插件"
+ $("location").textContent=({home:"桌面",teach:"Chiron",plan:"Chronos"})[prefs.current]||"工具"
  $("searchBar").disabled=$("favBar").disabled=!prefs.home
  $("resume").disabled=!prefs.home||!prefs.teach
  $("upcoming").disabled=!prefs.home||!prefs.plan

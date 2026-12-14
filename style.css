@@ -181,3 +181,56 @@ header{padding:12px 20px;background:white;border-bottom:1px solid #e8eaf0}
 #topbar #prepare{background:#245ccc;color:white}
 :fullscreen #topbar{background:#fafbff}
 @media(max-width:650px){#icons .positioned{position:relative;left:auto!important;top:auto!important;width:auto}}
+
+/* Helix • immersive web desktop */
+:root{--coast:url(coast.jpg);--glass:rgba(249,252,255,.83)}
+body{padding:0}
+#layout,#layout.right,#layout.left{display:block;margin:0;min-height:100dvh;padding:68px 16px 115px;background-attachment:fixed}
+#layout.coast,.preview.coast,#daily{background:var(--coast) center/cover no-repeat}
+#layout.coast{background-attachment:fixed}
+#daily{color:white;background-image:linear-gradient(#002c5740,#12355733),var(--coast);text-shadow:0 2px 20px #163f70,0 1px 4px #19334c88}
+#daily:hover{color:#fff}
+#workspace{max-width:none;margin:0}
+#desktop{order:0;margin:0}
+#icons{min-height:calc(100dvh - 228px);margin:6px 0;grid-template-columns:repeat(auto-fill,108px)}
+#icons .tile button{color:white;text-shadow:0 1px 4px #001b36,0 1px 9px #001c49;font-weight:600}
+.tile button:first-child:before{filter:drop-shadow(0 4px 8px #14245733)}
+#topbar,#dock,#assistantBox,#capsule{position:fixed;backdrop-filter:blur(24px) saturate(1.35);background:var(--glass);border:1px solid #ffffff94;box-shadow:0 6px 28px #122b511c}
+#topbar,#dock{z-index:15;transition:transform .3s ease,opacity .25s;opacity:0}
+#topbar{inset:0 0 auto;transform:translateY(-110%);padding:6px 16px;gap:5px}
+#topbar button,#spaces{font-size:13px;white-space:nowrap}
+#topbar #spaces{margin:0;width:auto;max-width:180px;background:transparent;border:0}
+#topbar button:not(.primary){background:transparent}
+#returnHome{display:flex;align-items:center;gap:7px;font-weight:700}
+#returnHome svg{width:22px}
+#clock{font-variant-numeric:tabular-nums;margin-left:9px}
+#topEdge{position:fixed;inset:0 0 auto;height:9px;z-index:14}
+#dock{transform:translate(-50%,150%);bottom:17px;padding:6px 8px;gap:4px;border-radius:25px}
+#dock button{margin:0;background:transparent;color:#243853;transition:transform .18s}
+#dock button:hover{background:white;transform:translateY(-5px)}
+#dock button:before{display:none}
+#dock #toggleAI{background:linear-gradient(135deg,#4875ef,#7758dd);color:white;box-shadow:0 2px 9px #494bc632}
+#peek{position:fixed;bottom:0;left:50%;transform:translateX(-50%);background:transparent;border:0;width:190px;height:24px;z-index:13}
+#peek:before{content:"";display:block;margin:auto;width:78px;height:5px;background:#fff;border-radius:6px;box-shadow:0 0 8px #15295366}
+.awake #topbar,#topbar:hover,#topbar:focus-visible,#topbar:has(:focus-visible){transform:none;opacity:1}
+.awake #dock,#dock:hover,#dock:has(:focus-visible){transform:translate(-50%,0);opacity:1}
+#assistantBox{z-index:8;top:12vh;right:3vw;width:min(390px,94vw);height:min(600px,74dvh);min-height:min(345px,76vh);max-height:90vh;max-width:96vw;min-width:min(320px,92vw);resize:both;overflow:auto;display:flex;flex-direction:column}
+.left #assistantBox{left:3vw;right:auto}
+#handle{cursor:grab;touch-action:none;user-select:none}
+#handle:active{cursor:grabbing}
+#capsule{z-index:10;top:10px;left:50%;transform:translateX(-50%);background:#0d1e35e6;color:white;border-radius:99px;max-width:78vw;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:13px}
+#launcher{margin:12vh auto auto;width:min(620px,95vw)}
+#searchBox{margin-top:16px}
+#classroom,#calendar,#blank{background:#f9fbffef;padding:clamp(12px,3vw,30px);border-radius:24px;box-shadow:0 18px 60px #10336629}
+#calendar{max-width:1200px}
+#cards{max-width:740px;margin:auto}
+#cards:not(:empty){position:absolute;right:20px;top:90px;width:min(360px,85vw);z-index:2}
+@media(hover:none),(max-width:720px){
+ #topbar{position:sticky;top:0;opacity:1;transform:none;flex-wrap:nowrap;overflow:auto;padding:5px}
+ #dock{opacity:1;transform:translate(-50%,0)}
+ #layout{padding-top:12px!important}
+ #capsule{top:56px}
+ #assistantBox{top:8vh}
+ #clock,#peek{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
