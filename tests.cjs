@@ -14,6 +14,26 @@ document.getElementById=id=>elements[id]
 elements.filter.value="全部"
 `
 const checks=`
+assert.equal($("shortcuts").children.length,2)
+$("customize").onclick()
+$("shortcuts").children[0].onclick()
+$("customize").onclick()
+assert.deepEqual(load("hx.plugins",{}).pins,["plan"])
+assert.equal($("shortcuts").children.length,1)
+assert.equal(matchingPlugins(" CHIRON ")[0].id,"teach")
+assert.equal(matchingPlugins("日历")[0].id,"plan")
+assert.equal(matchingPlugins("no-match").length,0)
+$("findPlugin").value="教师";$("findPlugin").oninput()
+$("findPlugin").onkeydown({key:"Enter",isComposing:true})
+assert(!$("workspace").hidden)
+$("findPlugin").onkeydown({key:"Enter"})
+assert(!$("classroom").hidden)
+$("home").onclick()
+for(const key of ["searchBar","favBar"]){$(key).checked=false;$(key).onchange()}
+assert($("launcher").hidden)
+for(const key of ["searchBar","favBar"]){$(key).checked=true;$(key).onchange()}
+assert(!$("launcher").hidden)
+
 assert(!$("workspace").hidden);assert.equal($("cards").children.length,0)
 $("resume").checked=true;$("resume").onchange();assert.equal($("cards").children.length,1)
 $("cards").children[0].onclick();assert(!$("classroom").hidden)
@@ -35,7 +55,7 @@ dragging=events[0];$("grid").children[8+(first.getDay()+6)%7].ondrop({preventDef
 assert.equal(events[0].date,"2099-12-02")
 edit(events[0].date,events[0]);$("remove").onclick()
 assert.equal(load("hx.events",null).length,0)
-$("cp").checked=false;$("cp").onchange();assert($("calendar").hidden)
+$("cp").checked=false;$("cp").onchange();assert($("calendar").hidden);assert.equal(matchingPlugins("日历").length,0)
 $("topic").value="循环";$("doubt").value="血氧疑惑";assert(promptFor().includes("血氧疑惑"));accept(JSON.stringify(sample),'测试')
 for(let n of [1,0,2]){$("answers").children[n].onclick();$("next").onclick()}
 assert(!$("review").hidden);assert.throws(grading)
