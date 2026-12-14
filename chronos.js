@@ -16,7 +16,7 @@ function persist(name,obj){
  try{localStorage.setItem(name,JSON.stringify(obj));return true}
  catch{alert("本地存储不可用，请检查浏览器设置。");return false}
 }
-let events=load("hx.events",[]),editing,first=new Date()
+let events=visibleEvents(),editing,first=new Date()
 first.setDate(1)
 function edit(date,event,title=""){
  editing=event
@@ -28,7 +28,7 @@ function edit(date,event,title=""){
  $("editor").showModal()
 }
 function commit(next){
- if(!persist("hx.events",next))return
+ if(!persist("hx.events",hiddenEvents().concat(next)))return
  events=next
  $("editor").close()
  draw()
@@ -40,13 +40,13 @@ $("form").onsubmit=e=>{
  const date=$("date").value
  first=new Date(date.slice(0,7)+"-01T12:00")
  $("filter").value="全部"
- commit([...events.filter(x=>x!==editing),{title,date,time:$("time").value,kind:$("kind").value}])
+ commit([...events.filter(x=>x!==editing),{space:editing?.space||currentSpace.id,title,date,time:$("time").value,kind:$("kind").value}])
 }
 $("remove").onclick=()=>{if(confirm("确定删除这项日程？"))commit(events.filter(x=>x!==editing))}
 let dragging=null
 function eventButton(e,full){
  const b=document.createElement("button")
- b.textContent=(full?e.date+"　"+e.kind+"　":"")+(e.time||"全天")+" "+e.title
+ b.textContent=(full&&currentSpace.id==="all"?"["+spaceTitle(e.space)+"] ":"")+(full?e.date+"　"+e.kind+"　":"")+(e.time||"全天")+" "+e.title
  b.dataset.kind=e.kind;b.className="event";b.title=b.textContent
  b.onclick=()=>edit(e.date,e)
  b.draggable=true

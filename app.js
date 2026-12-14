@@ -3,7 +3,8 @@ const registry=[
  {id:"teach",name:"Chiron",label:"互动小课",tags:"老师 教学 复述 学习 教师 讲解 答疑",toggle:"ct",view:"classroom"},
  {id:"plan",name:"Chronos",label:"月历",tags:"日历 计划 考试 日程 时间 复习",toggle:"cp",view:"calendar",activate:draw}
 ]
-const prefs={searchBar:true,favBar:true,pins:["teach","plan"],home:true,teach:true,plan:true,resume:false,upcoming:false,...load("hx.plugins",{})}
+function preferences(){return {searchBar:true,favBar:true,pins:["teach","plan"],home:true,teach:true,plan:true,resume:false,upcoming:false,...load(scoped("hx.plugins"),{})}}
+let prefs=preferences()
 function switchTo(id){
  const enabled=registry.filter(p=>prefs[p.id])
  const active=enabled.find(p=>p.id===id)||enabled[0]
@@ -22,7 +23,7 @@ function switchTo(id){
  $("schedule").hidden=!prefs.plan
  $("blank").hidden=!!active
  active?.activate?.()
- persist("hx.plugins",prefs)
+ persist(scoped("hx.plugins"),prefs)
 }
 for(const p of registry){
  $(p.id).onclick=()=>switchTo(p.id)
@@ -37,4 +38,5 @@ for(const key of ["resume","upcoming","favBar","searchBar"]){
  $(key).checked=prefs[key]
  $(key).onchange=()=>{prefs[key]=$(key).checked;switchTo("home")}
 }
+syncDesk()
 switchTo(prefs.home?"home":prefs.lastTool||prefs.current)

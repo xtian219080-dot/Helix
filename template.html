@@ -1,8 +1,21 @@
 <!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Helix</title>
 <style>/*CSS*/</style>
-<header><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small></header>
+<header><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small><select id=spaces aria-label="切换工作空间"></select><button id=newSpace>＋ 空间</button><button id=options>自定义</button><button id=toggleAI>AI 对话</button></header>
+<dialog id=custom><h2>工作空间</h2>
+<label>名称<input id=spaceName maxlength=36></label>
+<label>桌面背景<select id=wall><option value=sky>雾蓝</option><option value=mint>松绿</option><option value=rose>暮粉</option><option value=plain>素白</option></select></label>
+<label>AI 对话框<select id=side><option value=right>靠右</option><option value=left>靠左</option><option value=off>隐藏</option></select></label>
+<div class=row><button id=dropSpace>删除空间</button><button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary id=saveSpace>保存</button></div></dialog>
+<dialog id=entry><h2 id=entryHeading></h2><label>名称<input id=itemName maxlength=72></label>
+<label id=linkLabel>网址<input id=itemUrl placeholder="https://…"></label>
+<label id=noteLabel>笔记<textarea id=itemNote rows=7></textarea></label>
+<label id=parentLabel>位置<select id=parentFolder></select></label>
+<div class=row><button id=dropItem>删除</button><button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary id=saveItem>保存</button></div></dialog>
+<div id=layout><div id=content>
 <aside aria-label="工作台导航"><button id=home title="工作台"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></svg>首页</button><button id=teach title="Chiron"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>小课</button><button id=plan title="Chronos"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M7 3v4m10-4v4M8 15h3"/></svg>月历</button><button id=manage title="插件与首页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 6h7m-3.5-3.5v7"/></svg>插件</button><button id=settings title="连接设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg>连接</button></aside>
-<main id=workspace hidden aria-label="首页"><section id=launcher>
+<main id=workspace hidden aria-label="首页"><section id=desktop>
+<div class=row><button id=rootFolder>桌面</button><strong id=folderName></strong><button class=push id=folder>＋ 文件夹</button><button id=link>＋ 网页</button><button id=note>＋ 笔记</button></div>
+<div id=icons></div></section><section id=launcher>
 <div id=searchBox><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
 <input type=search id=findPlugin placeholder="搜索插件或功能" aria-label="搜索插件或功能" autocomplete=off><kbd>Ctrl K</kbd></div>
 <div id=favGroup><div class=row><strong id=favTitle>常用插件</strong><button id=customize class=push>编辑</button></div>
@@ -59,4 +72,11 @@
 <p><button id=copy>复制教学指令</button>　<a href="https://chatgpt.com/" target=_blank rel=noopener>ChatGPT ↗</a>　<a href="https://gemini.google.com/app" target=_blank rel=noopener>Gemini ↗</a></p>
 <textarea id=data rows=4 placeholder="把 AI 返回的完整 JSON 粘贴到这里"></textarea><button id=load>导入并开始</button></details>
 <small>只保留最近一节课，新课会替换当前进度。API 请求可能收费。</small><p id=error role=alert></p></dialog>
+</div>
+<section id=assistantBox>
+<div class=row><strong>✧　学习助手</strong><button class=push id=clearChat>清空</button><button id=hideChat aria-label="收起对话">×</button></div>
+<small id=chatSpace></small><div id=messages aria-live=polite></div>
+<textarea id=message rows=3 placeholder="说说你卡在哪里…"></textarea>
+<div class=row><small>Ctrl + Enter</small><button id=send class="push primary">发送 ↑</button></div>
+<small id=chatInfo role=status></small></section></div>
 <script type=module>/*JS*/</script></html>

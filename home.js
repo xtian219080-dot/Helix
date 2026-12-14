@@ -1,5 +1,6 @@
 // Home owns no course data. Cards only read enabled plugins.
 function showHome(){
+ drawDesk()
  editingPins=false
  $("findPlugin").value=""
  refreshLauncher()
@@ -52,7 +53,7 @@ function refreshLauncher(){
    b.setAttribute("aria-pressed",String(pinned))
    b.onclick=()=>{
     prefs.pins=pinned?prefs.pins.filter(id=>id!==p.id):[...prefs.pins,p.id]
-    persist("hx.plugins",prefs)
+    persist(scoped("hx.plugins"),prefs)
     refreshLauncher()
    }
   }else b.onclick=()=>switchTo(p.id)

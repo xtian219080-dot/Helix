@@ -4,12 +4,12 @@ const sample={title:"为什么肺动脉里流的是静脉血？",steps:[
 {q:"换个方向。血液完成肺部气体交换后，怎样回到心脏？",board:"肺毛细血管 → ？ → 左心房",options:["经肺动脉，血氧相对高","经肺静脉，血氧相对低","经肺静脉，血氧相对高"],correct:2,why:["血氧判断正确。此时箭头正指向心脏，再判断一次血管类型。","回心方向正确。刚经过有正常气体交换的肺，血氧应当怎样变化？","正确。肺静脉把含氧较高的血液送回左心房。"],hint:"先看回心方向，再看血液刚经过哪里。"}],
 recall:"合上教材，用自己的话解释为什么肺动脉和肺静脉的名称看起来和血氧相反。",summary:"动静脉按血流相对心脏的方向命名。正常成人肺循环中，肺动脉将含氧较低的血液送往肺部，肺静脉将气体交换后含氧较高的血液送回左心房。"}
 let s
-try{s=JSON.parse(localStorage.helix2)}catch{}
+s=load(scoped("helix2"),null)
 function start(course,source,question="为什么肺动脉里的血含氧量相对低？"){
  s={course,source,question,draft:"",rounds:[],i:0,miss:[],done:false,msg:"",picked:-1};render()
 }
 function save(){
- try{localStorage.helix2=JSON.stringify(s);$("status").textContent="已保存在本机"}catch{$("status").textContent="无法保存，关闭后进度会丢失"}
+ try{localStorage.setItem(scoped("helix2"),JSON.stringify(s));$("status").textContent="已保存在本机"}catch{$("status").textContent="无法保存，关闭后进度会丢失"}
 }
 function render(){
  const c=s.course,t=c.steps[s.i]

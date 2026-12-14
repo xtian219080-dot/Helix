@@ -77,10 +77,73 @@ kbd{white-space:nowrap;background:#f7f8fa;border:1px solid #e8e9ef;border-radius
 #shortcuts [aria-pressed=true]{border-color:#84acff;background:#f1f6ff}
 #shortcuts [aria-pressed=true]:after{content:"✓";color:var(--blue)}
 @media(max-width:540px){kbd{display:none}#launcher{margin-top:6vh}}
+
+/* Workspace shell */
+header{padding:12px 20px;background:white;border-bottom:1px solid #e8eaf0}
+#spaces{width:min(34vw,230px);margin:0 0 0 auto;padding:7px;background:#f6f7fa}
+#layout{display:grid;gap:16px;align-items:start;padding:16px;min-height:calc(100vh - 68px);margin-bottom:-118px;padding-bottom:125px}
+#layout.sky{background:radial-gradient(ellipse at 0% 95%,#d1e1ff,transparent 65%),linear-gradient(125deg,#f5f8ff,#e5effc 55%,#eae6fe)}
+#layout.mint{background:linear-gradient(130deg,#effaf5,#cde8e4,#ecf3ff)}
+#layout.rose{background:linear-gradient(145deg,#fdf6f2,#f9e1df,#ede6fa)}
+#layout.plain{background:white}
+#layout.right{grid-template-columns:minmax(0,1fr) clamp(290px,26vw,410px)}
+#layout.left{grid-template-columns:clamp(290px,26vw,410px) minmax(0,1fr)}
+.left #assistantBox{grid-row:1;grid-column:1}
+#content{min-width:0}
+#workspace{display:flex;flex-direction:column;max-width:1200px;margin:0 auto;padding:0 12px}
+#desktop{order:2;margin:22px 0}
+#desktop .row{gap:7px}
+#desktop button,#assistantBox button:not(.primary){background:#ffffffb0;border:0;padding:7px 12px;font-size:13px}
+#desktop button:hover,#assistantBox button:hover{background:#e0e9fc;color:#2743ac}
+#launcher{max-width:670px;width:100%;margin:clamp(14px,4vh,50px) auto 0}
+#shortcuts button,#searchBox{background:#ffffffdf;border-color:white}
+#favGroup{padding:12px 0}
+#icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;margin-top:20px}
+.tile{position:relative;border-radius:16px}
+.tile:hover,.tile:focus-within{background:#ffffff75}
+#icons button{background:transparent}
+#icons button:first-child{width:100%;padding:16px 6px 10px;overflow-wrap:anywhere}
+#icons button:last-child{position:absolute;right:0;top:-6px;color:#526381;padding:4px}
+.tile button:first-child:before{display:block;content:"";margin:0 auto 9px;width:58px;height:46px;border-radius:9px;background:linear-gradient(#4485df 19%,#87d5ff 22%,#429cee);clip-path:polygon(0 0,39% 0,49% 12%,100% 12%,100% 100%,0 100%)}
+.tile.note button:first-child:before{width:40px;clip-path:none;background:linear-gradient(#ffc544 24%,white 24%,white 48%,#d5dbea 48% 51%,white 51% 68%,#d5dbea 68% 71%,white 71%);box-shadow:0 4px 9px #0001}
+.tile.link button:first-child:before{width:46px;clip-path:none;content:"↗";color:white;font:30px/46px system-ui;border-radius:14px;background:linear-gradient(135deg,#937cff,#565acf)}
+#assistantBox{position:sticky;top:14px;display:flex;flex-direction:column;background:#ffffffed;border:1px solid white;box-shadow:0 9px 26px #20334d0a;border-radius:22px;padding:16px;height:calc(100dvh - 202px);min-height:400px}
+#assistantBox .row{gap:6px}
+#assistantBox small{font-size:12px;overflow-wrap:anywhere}
+#message{max-height:30%;min-height:64px}
+#messages{flex:1;overflow:auto;min-height:50px;color:#58637c;font-size:14px;padding:14px 0}
+#messages p{color:#232d42;padding:11px;border-radius:15px;background:#eef1f6;margin:6px 20px 6px 0}
+#messages .user{margin:6px 0 6px 20px;background:#e1ebff}
+#chatInfo{margin-top:6px}
+#chatSpace,#folderName{overflow-wrap:anywhere}
+@media(max-width:900px){
+ #layout.right,#layout.left{grid-template-columns:minmax(0,1fr)}
+ #assistantBox{position:static;height:440px}
+ #layout{padding:10px 6px 120px}
+ #workspace{padding:0 6px}
+ header{padding:10px;gap:5px}
+ header button,#desktop button{padding:7px;font-size:12px}
+ #spaces{width:40vw}
+ #location{display:none}
+ #launcher{margin-top:6px}
+}
 </style>
-<header><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small></header>
+<header><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small><select id=spaces aria-label="切换工作空间"></select><button id=newSpace>＋ 空间</button><button id=options>自定义</button><button id=toggleAI>AI 对话</button></header>
+<dialog id=custom><h2>工作空间</h2>
+<label>名称<input id=spaceName maxlength=36></label>
+<label>桌面背景<select id=wall><option value=sky>雾蓝</option><option value=mint>松绿</option><option value=rose>暮粉</option><option value=plain>素白</option></select></label>
+<label>AI 对话框<select id=side><option value=right>靠右</option><option value=left>靠左</option><option value=off>隐藏</option></select></label>
+<div class=row><button id=dropSpace>删除空间</button><button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary id=saveSpace>保存</button></div></dialog>
+<dialog id=entry><h2 id=entryHeading></h2><label>名称<input id=itemName maxlength=72></label>
+<label id=linkLabel>网址<input id=itemUrl placeholder="https://…"></label>
+<label id=noteLabel>笔记<textarea id=itemNote rows=7></textarea></label>
+<label id=parentLabel>位置<select id=parentFolder></select></label>
+<div class=row><button id=dropItem>删除</button><button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary id=saveItem>保存</button></div></dialog>
+<div id=layout><div id=content>
 <aside aria-label="工作台导航"><button id=home title="工作台"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></svg>首页</button><button id=teach title="Chiron"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>小课</button><button id=plan title="Chronos"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M7 3v4m10-4v4M8 15h3"/></svg>月历</button><button id=manage title="插件与首页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 6h7m-3.5-3.5v7"/></svg>插件</button><button id=settings title="连接设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg>连接</button></aside>
-<main id=workspace hidden aria-label="首页"><section id=launcher>
+<main id=workspace hidden aria-label="首页"><section id=desktop>
+<div class=row><button id=rootFolder>桌面</button><strong id=folderName></strong><button class=push id=folder>＋ 文件夹</button><button id=link>＋ 网页</button><button id=note>＋ 笔记</button></div>
+<div id=icons></div></section><section id=launcher>
 <div id=searchBox><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
 <input type=search id=findPlugin placeholder="搜索插件或功能" aria-label="搜索插件或功能" autocomplete=off><kbd>Ctrl K</kbd></div>
 <div id=favGroup><div class=row><strong id=favTitle>常用插件</strong><button id=customize class=push>编辑</button></div>
@@ -137,6 +200,13 @@ kbd{white-space:nowrap;background:#f7f8fa;border:1px solid #e8e9ef;border-radius
 <p><button id=copy>复制教学指令</button>　<a href="https://chatgpt.com/" target=_blank rel=noopener>ChatGPT ↗</a>　<a href="https://gemini.google.com/app" target=_blank rel=noopener>Gemini ↗</a></p>
 <textarea id=data rows=4 placeholder="把 AI 返回的完整 JSON 粘贴到这里"></textarea><button id=load>导入并开始</button></details>
 <small>只保留最近一节课，新课会替换当前进度。API 请求可能收费。</small><p id=error role=alert></p></dialog>
+</div>
+<section id=assistantBox>
+<div class=row><strong>✧　学习助手</strong><button class=push id=clearChat>清空</button><button id=hideChat aria-label="收起对话">×</button></div>
+<small id=chatSpace></small><div id=messages aria-live=polite></div>
+<textarea id=message rows=3 placeholder="说说你卡在哪里…"></textarea>
+<div class=row><small>Ctrl + Enter</small><button id=send class="push primary">发送 ↑</button></div>
+<small id=chatInfo role=status></small></section></div>
 <script type=module>
 const $=id=>document.getElementById(id)
 const core={
@@ -145,7 +215,7 @@ const core={
  if(!base||!model)throw Error("请在连接设置填写 Base URL 和模型，或使用网页模式。")
  const url=new URL(base+"/chat/completions")
  if(url.protocol!=="https:"&&!(url.protocol==="http:"&&["localhost","127.0.0.1"].includes(url.hostname)))throw Error("远程地址必须使用 HTTPS。")
- if(!confirm("将把本次输入和教学指令发往 "+url.origin+"，可能计费。确认服务可信？"))throw Error("已取消。")
+ if(!confirm("将把本次请求及相关上下文发往 "+url.origin+"，可能计费。确认服务可信？"))throw Error("已取消。")
  const r=await fetch(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(90000),headers:{"Content-Type":"application/json",...(key?{Authorization:"Bearer "+key}:{})},body:JSON.stringify({model,messages:[{role:"user",content:prompt}],stream:false})})
  if(r.status===401)throw Error("模型接口拒绝认证。请核对服务地址与 API Key。草稿已保留。")
  if(!r.ok)throw Error("HTTP "+r.status+"，请检查地址、密钥、额度和模型。")
@@ -159,18 +229,208 @@ $("settings").onclick=()=>$("panel").showModal()
 $("forget").onclick=()=>$("key").value=""
 $("base").oninput=$("forget").onclick
 
+// Flat workspaces. The global workspace keeps the original v0.1 storage keys.
+function makeSpace(id,name){
+ return {id,name,wall:"sky",side:"right",items:[],chat:[],draft:""}
+}
+let library=load("hx.spaces",null)||{selected:"all",spaces:[makeSpace("all","全局空间")]}
+let currentSpace=library.spaces.find(w=>w.id===library.selected)||library.spaces[0]
+let folderId="",itemEdit,creating=false,dragItem=null
+const scoped=key=>currentSpace.id==="all"?key:key+"."+currentSpace.id
+const spaceTitle=id=>library.spaces.find(w=>w.id===(id||"all"))?.name||"全局空间"
+function visibleEvents(){
+ return load("hx.events",[]).filter(e=>currentSpace.id==="all"||e.space===currentSpace.id)
+}
+function hiddenEvents(){
+ return currentSpace.id==="all"?[]:load("hx.events",[]).filter(e=>e.space!==currentSpace.id)
+}
+function storeDesk(){return persist("hx.spaces",library)}
+function choice(select,id,name){
+ const opt=document.createElement("option")
+ opt.value=id;opt.textContent=name;select.append(opt)
+}
+function syncDesk(){
+ if(currentSpace.side!=="off")currentSpace.lastSide=currentSpace.side
+ $("spaces").replaceChildren()
+ for(const w of library.spaces)choice($("spaces"),w.id,w.name)
+ $("spaces").value=currentSpace.id
+ $("layout").className=currentSpace.wall+" "+currentSpace.side
+ $("assistantBox").hidden=currentSpace.side==="off"
+ $("toggleAI").textContent=currentSpace.side==="off"?"展开 AI":"收起 AI"
+ $("message").value=currentSpace.draft
+ $("chatSpace").textContent=currentSpace.name+" · 独立对话"
+ $("chatInfo").textContent="通过连接设置中的 API 发送最近 8 条消息，请勿输入隐私资料。"
+ for(const key of ["resume","upcoming","favBar","searchBar"])$(key).checked=prefs[key]
+ paintChat()
+}
+function enterSpace(id){
+ const dest=library.spaces.find(w=>w.id===id)
+ if(!dest)return
+ currentSpace=dest;library.selected=id;storeDesk()
+ folderId="";dragItem=null;dragging=null;lessonRequest++
+ for(const key of ["topic","doubt","data","report","answer"])$(key).value=""
+ prefs=preferences();events=visibleEvents();$("filter").value="全部"
+ first=new Date();first.setDate(1)
+ s=load(scoped("helix2"),null)
+ if(s)render();else start(sample,"离线示范 · 肺循环")
+ syncDesk();switchTo(prefs.home?"home":prefs.lastTool)
+}
+$("spaces").onchange=()=>enterSpace($("spaces").value)
+function configure(fresh){
+ creating=fresh
+ $("spaceName").value=fresh?"":currentSpace.name
+ $("spaceName").disabled=!fresh&&currentSpace.id==="all"
+ $("dropSpace").hidden=fresh||currentSpace.id==="all"
+ $("wall").value=fresh?"sky":currentSpace.wall
+ $("side").value=fresh?"right":currentSpace.side
+ $("custom").showModal()
+}
+$("newSpace").onclick=()=>configure(true)
+$("options").onclick=()=>configure(false)
+$("saveSpace").onclick=()=>{
+ const name=$("spaceName").value.trim()
+ if(!name||library.spaces.some(w=>(creating||w!==currentSpace)&&w.name===name))return alert("请填写不重复的空间名。")
+ const w=creating?makeSpace(crypto.randomUUID(),name):currentSpace
+ Object.assign(w,{name,wall:$("wall").value,side:$("side").value})
+ if(creating)library.spaces.push(w)
+ $("custom").close()
+ if(creating)enterSpace(w.id)
+ else{storeDesk();syncDesk()}
+}
+$("dropSpace").onclick=()=>{
+ const id=currentSpace.id
+ if(id==="all"||!confirm("永久删除「"+currentSpace.name+"」的全部笔记、网页、对话、课程和日程？"))return
+ if(!persist("hx.events",hiddenEvents()))return
+ library.spaces=library.spaces.filter(w=>w.id!==id)
+ for(const key of ["hx.plugins","helix2"])localStorage.removeItem(scoped(key))
+ $("custom").close();enterSpace("all")
+}
+function editItem(kind,i){
+ itemEdit=i||{name:"",kind,parent:folderId}
+ $("entryHeading").textContent=({folder:"文件夹",link:"网页快捷方式",note:"笔记"})[kind]
+ $("itemName").value=itemEdit.name
+ $("itemNote").value=i?.text||""
+ $("itemUrl").value=i?.url||""
+ $("linkLabel").hidden=kind!=="link";$("noteLabel").hidden=kind!=="note"
+ $("dropItem").hidden=!i;$("parentLabel").hidden=kind==="folder"
+ $("parentFolder").replaceChildren();choice($("parentFolder"),"","桌面")
+ for(const f of currentSpace.items.filter(x=>x.kind==="folder"))choice($("parentFolder"),f.id,f.name)
+ $("parentFolder").value=itemEdit.parent
+ $("entry").showModal()
+}
+for(const kind of ["folder","link","note"])$(kind).onclick=()=>editItem(kind)
+function webUrl(value){
+ const url=new URL(value)
+ if(!["https:","http:"].includes(url.protocol)||url.username||url.password)throw Error()
+ return url.href
+}
+$("saveItem").onclick=()=>{
+ const name=$("itemName").value.trim()
+ if(!name)return $("itemName").focus()
+ if(itemEdit.kind==="link"){
+  try{itemEdit.url=webUrl($("itemUrl").value)}catch{return alert("请填写有效的 http 或 https 网址。")}
+ }
+ if(itemEdit.kind==="note")itemEdit.text=$("itemNote").value
+ itemEdit.name=name
+ itemEdit.parent=itemEdit.kind==="folder"?"":$("parentFolder").value
+ if(!itemEdit.id){itemEdit.id=crypto.randomUUID();currentSpace.items.push(itemEdit)}
+ if(storeDesk()){$("entry").close();drawDesk()}
+}
+$("dropItem").onclick=()=>{
+ if(!confirm("删除该项目？文件夹内的内容将移回桌面。"))return
+ currentSpace.items=currentSpace.items.filter(x=>x!==itemEdit)
+ for(const x of currentSpace.items)if(x.parent===itemEdit.id)x.parent=""
+ storeDesk();$("entry").close();drawDesk()
+}
+function dropOn(target){
+ if(!dragItem||dragItem===target)return
+ const arr=currentSpace.items
+ if(target?.kind==="folder"&&dragItem.kind!=="folder")dragItem.parent=target.id
+ else if(!target)dragItem.parent=""
+ else{
+  arr.splice(arr.indexOf(dragItem),1)
+  arr.splice(arr.indexOf(target),0,dragItem)
+ }
+ dragItem=null;storeDesk();drawDesk()
+}
+$("rootFolder").onclick=()=>{folderId="";drawDesk()}
+$("rootFolder").ondragover=e=>e.preventDefault()
+$("rootFolder").ondrop=e=>{e.preventDefault();dropOn(null)}
+function drawDesk(){
+ const w=currentSpace,grid=$("icons")
+ $("folderName").textContent=w.items.find(x=>x.id===folderId)?.name||""
+ $("folder").hidden=!!folderId
+ grid.replaceChildren()
+ for(const x of w.items.filter(x=>x.parent===folderId)){
+  const tile=document.createElement("div"),open=document.createElement("button"),more=document.createElement("button")
+  tile.className="tile "+x.kind
+  open.textContent=x.name;open.title=x.url||x.name
+  open.onclick=()=>{
+   if(x.kind==="folder"){folderId=x.id;drawDesk()}
+   if(x.kind==="link")window.open(webUrl(x.url),"_blank","noopener,noreferrer")
+   if(x.kind==="note")editItem("note",x)
+  }
+  more.textContent="•••";more.title="编辑 "+x.name;more.onclick=()=>editItem(x.kind,x)
+  tile.append(open,more);tile.draggable=true
+  tile.ondragstart=e=>{dragItem=x;e.dataTransfer.setData("text/plain",x.id)}
+  tile.ondragover=e=>e.preventDefault()
+  tile.ondragend=()=>dragItem=null
+  tile.ondrop=e=>{e.preventDefault();dropOn(x)}
+  grid.append(tile)
+ }
+}
+const pending=new Set()
+function paintChat(){
+ $("messages").replaceChildren()
+ for(const m of currentSpace.chat){
+  const p=document.createElement("p");p.className=m.role;p.textContent=m.text;$("messages").append(p)
+ }
+ if(!currentSpace.chat.length)$("messages").textContent="今天想弄懂什么？"
+ $("send").disabled=pending.has(currentSpace)
+ $("messages").scrollTop=$("messages").scrollHeight
+}
+$("toggleAI").onclick=$("hideChat").onclick=()=>{
+ currentSpace.side=currentSpace.side==="off"?currentSpace.lastSide||"right":"off"
+ storeDesk();syncDesk()
+ if(currentSpace.side!=="off")$("message").focus()
+}
+$("clearChat").onclick=()=>{
+ if(!pending.has(currentSpace)&&confirm("清空本空间的对话记录？")){
+  currentSpace.chat=[];storeDesk();paintChat()
+ }
+}
+$("message").oninput=()=>{currentSpace.draft=$("message").value;storeDesk()}
+$("message").onkeydown=e=>{
+ if(!e.isComposing&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("send").click()}
+}
+$("send").onclick=async()=>{
+ const w=currentSpace,input=$("message").value,text=input.trim()
+ if(!text||pending.has(w))return
+ pending.add(w);paintChat();$("chatInfo").textContent="思考中…"
+ const request={space:w.name,history:w.chat.slice(-8),question:text}
+ try{
+  const reply=await core.ask("作为医学生的学习助手，简明解释并用一个问题检查理解。不要提供个人诊疗建议。对话数据："+JSON.stringify(request))
+  if(!library.spaces.includes(w))return
+  w.chat.push({role:"user",text},{role:"assistant",text:reply})
+  if(w.draft===input)w.draft=""
+  storeDesk()
+  if(currentSpace===w){$("message").value=w.draft;$("chatInfo").textContent="仅供学习，医学内容请核对教材。"}
+ }catch(err){if(currentSpace===w)$("chatInfo").textContent=err.message}
+ finally{pending.delete(w);if(currentSpace===w)paintChat()}
+}
+
 const sample={title:"为什么肺动脉里流的是静脉血？",steps:[
 {q:"先凭直觉判断，动脉和静脉按什么区分？",board:"心脏 → 血管 → 组织",options:["血液含氧量","相对心脏的血流方向","图谱上的红蓝颜色"],why:["含氧量描述血液状态。想一想，血液经过肺之后，方向和含氧量哪个决定血管名称？","对。把心脏当作起点，离心的是动脉，回心的是静脉。","颜色是图示约定。试着遮住颜色，只追踪箭头。"],correct:1,hint:"想象一张没有颜色的循环图。"},
 {q:"从右心室出发，血液还没经过肺泡。它正流向哪里？",board:"右心室 → ？ → 肺毛细血管 → 肺静脉 → 左心房",options:["肺动脉，血氧相对低","肺静脉，血氧相对低","肺动脉，血氧相对高"],why:["对。血液正在离开心脏，所以走的是肺动脉。到达肺部完成气体交换后，血氧才升高。","你判断对了血氧。再看箭头，这段血管把血送离心脏还是送回心脏？","血管名称对了。但血液还没有经过肺部气体交换。"],correct:0,hint:"分别判断方向和气体交换发生的位置。"},
 {q:"换个方向。血液完成肺部气体交换后，怎样回到心脏？",board:"肺毛细血管 → ？ → 左心房",options:["经肺动脉，血氧相对高","经肺静脉，血氧相对低","经肺静脉，血氧相对高"],correct:2,why:["血氧判断正确。此时箭头正指向心脏，再判断一次血管类型。","回心方向正确。刚经过有正常气体交换的肺，血氧应当怎样变化？","正确。肺静脉把含氧较高的血液送回左心房。"],hint:"先看回心方向，再看血液刚经过哪里。"}],
 recall:"合上教材，用自己的话解释为什么肺动脉和肺静脉的名称看起来和血氧相反。",summary:"动静脉按血流相对心脏的方向命名。正常成人肺循环中，肺动脉将含氧较低的血液送往肺部，肺静脉将气体交换后含氧较高的血液送回左心房。"}
 let s
-try{s=JSON.parse(localStorage.helix2)}catch{}
+s=load(scoped("helix2"),null)
 function start(course,source,question="为什么肺动脉里的血含氧量相对低？"){
  s={course,source,question,draft:"",rounds:[],i:0,miss:[],done:false,msg:"",picked:-1};render()
 }
 function save(){
- try{localStorage.helix2=JSON.stringify(s);$("status").textContent="已保存在本机"}catch{$("status").textContent="无法保存，关闭后进度会丢失"}
+ try{localStorage.setItem(scoped("helix2"),JSON.stringify(s));$("status").textContent="已保存在本机"}catch{$("status").textContent="无法保存，关闭后进度会丢失"}
 }
 function render(){
  const c=s.course,t=c.steps[s.i]
@@ -321,7 +581,7 @@ function persist(name,obj){
  try{localStorage.setItem(name,JSON.stringify(obj));return true}
  catch{alert("本地存储不可用，请检查浏览器设置。");return false}
 }
-let events=load("hx.events",[]),editing,first=new Date()
+let events=visibleEvents(),editing,first=new Date()
 first.setDate(1)
 function edit(date,event,title=""){
  editing=event
@@ -333,7 +593,7 @@ function edit(date,event,title=""){
  $("editor").showModal()
 }
 function commit(next){
- if(!persist("hx.events",next))return
+ if(!persist("hx.events",hiddenEvents().concat(next)))return
  events=next
  $("editor").close()
  draw()
@@ -345,13 +605,13 @@ $("form").onsubmit=e=>{
  const date=$("date").value
  first=new Date(date.slice(0,7)+"-01T12:00")
  $("filter").value="全部"
- commit([...events.filter(x=>x!==editing),{title,date,time:$("time").value,kind:$("kind").value}])
+ commit([...events.filter(x=>x!==editing),{space:editing?.space||currentSpace.id,title,date,time:$("time").value,kind:$("kind").value}])
 }
 $("remove").onclick=()=>{if(confirm("确定删除这项日程？"))commit(events.filter(x=>x!==editing))}
 let dragging=null
 function eventButton(e,full){
  const b=document.createElement("button")
- b.textContent=(full?e.date+"　"+e.kind+"　":"")+(e.time||"全天")+" "+e.title
+ b.textContent=(full&&currentSpace.id==="all"?"["+spaceTitle(e.space)+"] ":"")+(full?e.date+"　"+e.kind+"　":"")+(e.time||"全天")+" "+e.title
  b.dataset.kind=e.kind;b.className="event";b.title=b.textContent
  b.onclick=()=>edit(e.date,e)
  b.draggable=true
@@ -393,6 +653,7 @@ $("add").onclick=()=>edit(stamp(new Date()).startsWith(stamp(first).slice(0,7))?
 
 // Home owns no course data. Cards only read enabled plugins.
 function showHome(){
+ drawDesk()
  editingPins=false
  $("findPlugin").value=""
  refreshLauncher()
@@ -445,7 +706,7 @@ function refreshLauncher(){
    b.setAttribute("aria-pressed",String(pinned))
    b.onclick=()=>{
     prefs.pins=pinned?prefs.pins.filter(id=>id!==p.id):[...prefs.pins,p.id]
-    persist("hx.plugins",prefs)
+    persist(scoped("hx.plugins"),prefs)
     refreshLauncher()
    }
   }else b.onclick=()=>switchTo(p.id)
@@ -480,7 +741,8 @@ const registry=[
  {id:"teach",name:"Chiron",label:"互动小课",tags:"老师 教学 复述 学习 教师 讲解 答疑",toggle:"ct",view:"classroom"},
  {id:"plan",name:"Chronos",label:"月历",tags:"日历 计划 考试 日程 时间 复习",toggle:"cp",view:"calendar",activate:draw}
 ]
-const prefs={searchBar:true,favBar:true,pins:["teach","plan"],home:true,teach:true,plan:true,resume:false,upcoming:false,...load("hx.plugins",{})}
+function preferences(){return {searchBar:true,favBar:true,pins:["teach","plan"],home:true,teach:true,plan:true,resume:false,upcoming:false,...load(scoped("hx.plugins"),{})}}
+let prefs=preferences()
 function switchTo(id){
  const enabled=registry.filter(p=>prefs[p.id])
  const active=enabled.find(p=>p.id===id)||enabled[0]
@@ -499,7 +761,7 @@ function switchTo(id){
  $("schedule").hidden=!prefs.plan
  $("blank").hidden=!!active
  active?.activate?.()
- persist("hx.plugins",prefs)
+ persist(scoped("hx.plugins"),prefs)
 }
 for(const p of registry){
  $(p.id).onclick=()=>switchTo(p.id)
@@ -514,5 +776,6 @@ for(const key of ["resume","upcoming","favBar","searchBar"]){
  $(key).checked=prefs[key]
  $(key).onchange=()=>{prefs[key]=$(key).checked;switchTo("home")}
 }
+syncDesk()
 switchTo(prefs.home?"home":prefs.lastTool||prefs.current)
 </script></html>
