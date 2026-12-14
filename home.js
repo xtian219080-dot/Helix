@@ -76,7 +76,7 @@ $("findPlugin").onkeydown=e=>{
  }
 }
 document.onkeydown=e=>{
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&prefs.home&&prefs.searchBar&&!document.querySelector("dialog[open]")){
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&$("daily").hidden&&prefs.home&&prefs.searchBar&&!document.querySelector("dialog[open]")){
   e.preventDefault()
   switchTo("home")
   $("findPlugin").focus()

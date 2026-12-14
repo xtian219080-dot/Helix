@@ -126,3 +126,12 @@ header{padding:12px 20px;background:white;border-bottom:1px solid #e8eaf0}
  #location{display:none}
  #launcher{margin-top:6px}
 }
+
+#daily{
+ position:fixed;inset:0;width:100%;height:100%;border:0;border-radius:0;
+ padding:8vw;color:#283449;background:radial-gradient(ellipse at 51% 95%,#fff1da,transparent 65%),linear-gradient(#e9eef6,#fcfbf8);
+ font:500 clamp(21px,2.25vw,37px)/2 "Songti SC","STSong","SimSun",serif;
+ letter-spacing:.08em;text-wrap:balance;line-break:strict;
+}
+#daily:focus-visible{outline:none}
+#daily:hover{color:#192c4d}

@@ -14,6 +14,16 @@ document.getElementById=id=>elements[id]
 elements.filter.value="全部"
 `
 const checks=`
+assert($("layout").hidden && $("topbar").hidden && !$("daily").hidden)
+assert.equal(dailyLine(new Date(2026,11,31,1)),dailyLine(new Date(2026,11,31,23)))
+assert.notEqual(dailyLine(new Date(2026,11,31,23)),dailyLine(new Date(2027,0,1)))
+$("daily").onclick()
+assert($("daily").hidden && !$("layout").hidden)
+$("returnHome").onclick()
+assert(!$("daily").hidden)
+$("daily").onclick()
+$("welcome").checked=false;$("welcome").onchange();assert.strictEqual(load("hx.welcome",true),false)
+
 assert.equal($("shortcuts").children.length,2)
 $("customize").onclick()
 $("shortcuts").children[0].onclick()

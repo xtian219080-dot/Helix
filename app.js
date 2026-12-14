@@ -10,7 +10,7 @@ function switchTo(id){
  const active=enabled.find(p=>p.id===id)||enabled[0]
  if(active&&active.id!=="home")prefs.lastTool=active.id
  prefs.current=active?.id
- $("location").textContent=({home:"首页",teach:"Chiron",plan:"Chronos"})[prefs.current]||"插件"
+ $("location").textContent=({home:"桌面",teach:"Chiron",plan:"Chronos"})[prefs.current]||"插件"
  $("searchBar").disabled=$("favBar").disabled=!prefs.home
  $("resume").disabled=!prefs.home||!prefs.teach
  $("upcoming").disabled=!prefs.home||!prefs.plan
@@ -38,5 +38,8 @@ for(const key of ["resume","upcoming","favBar","searchBar"]){
  $(key).checked=prefs[key]
  $(key).onchange=()=>{prefs[key]=$(key).checked;switchTo("home")}
 }
+$("welcome").checked=load("hx.welcome",true)
+$("welcome").onchange=()=>persist("hx.welcome",$("welcome").checked)
 syncDesk()
 switchTo(prefs.home?"home":prefs.lastTool||prefs.current)
+if($("welcome").checked)openDaily()

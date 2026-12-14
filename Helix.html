@@ -127,8 +127,18 @@ header{padding:12px 20px;background:white;border-bottom:1px solid #e8eaf0}
  #location{display:none}
  #launcher{margin-top:6px}
 }
+
+#daily{
+ position:fixed;inset:0;width:100%;height:100%;border:0;border-radius:0;
+ padding:8vw;color:#283449;background:radial-gradient(ellipse at 51% 95%,#fff1da,transparent 65%),linear-gradient(#e9eef6,#fcfbf8);
+ font:500 clamp(21px,2.25vw,37px)/2 "Songti SC","STSong","SimSun",serif;
+ letter-spacing:.08em;text-wrap:balance;line-break:strict;
+}
+#daily:focus-visible{outline:none}
+#daily:hover{color:#192c4d}
 </style>
-<header><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small><select id=spaces aria-label="切换工作空间"></select><button id=newSpace>＋ 空间</button><button id=options>自定义</button><button id=toggleAI>AI 对话</button></header>
+<button hidden id=daily title="点击进入工作空间" aria-describedby="dailyHelp"></button><span id=dailyHelp hidden>点击或按回车进入工作空间</span>
+<header id=topbar><button id=returnHome title="回到每日一句">首页</button><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg><b>Helix</b><small id=location></small><select id=spaces aria-label="切换工作空间"></select><button id=newSpace>＋ 空间</button><button id=options>自定义</button><button id=toggleAI>AI 对话</button></header>
 <dialog id=custom><h2>工作空间</h2>
 <label>名称<input id=spaceName maxlength=36></label>
 <label>桌面背景<select id=wall><option value=sky>雾蓝</option><option value=mint>松绿</option><option value=rose>暮粉</option><option value=plain>素白</option></select></label>
@@ -140,8 +150,8 @@ header{padding:12px 20px;background:white;border-bottom:1px solid #e8eaf0}
 <label id=parentLabel>位置<select id=parentFolder></select></label>
 <div class=row><button id=dropItem>删除</button><button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary id=saveItem>保存</button></div></dialog>
 <div id=layout><div id=content>
-<aside aria-label="工作台导航"><button id=home title="工作台"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></svg>首页</button><button id=teach title="Chiron"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>小课</button><button id=plan title="Chronos"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M7 3v4m10-4v4M8 15h3"/></svg>月历</button><button id=manage title="插件与首页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 6h7m-3.5-3.5v7"/></svg>插件</button><button id=settings title="连接设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg>连接</button></aside>
-<main id=workspace hidden aria-label="首页"><section id=desktop>
+<aside aria-label="工作台导航"><button id=home title="工作台"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></svg>桌面</button><button id=teach title="Chiron"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>小课</button><button id=plan title="Chronos"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M7 3v4m10-4v4M8 15h3"/></svg>月历</button><button id=manage title="插件与桌面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 6h7m-3.5-3.5v7"/></svg>插件</button><button id=settings title="连接设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg>连接</button></aside>
+<main id=workspace hidden aria-label="桌面"><section id=desktop>
 <div class=row><button id=rootFolder>桌面</button><strong id=folderName></strong><button class=push id=folder>＋ 文件夹</button><button id=link>＋ 网页</button><button id=note>＋ 笔记</button></div>
 <div id=icons></div></section><section id=launcher>
 <div id=searchBox><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -149,16 +159,16 @@ header{padding:12px 20px;background:white;border-bottom:1px solid #e8eaf0}
 <div id=favGroup><div class=row><strong id=favTitle>常用插件</strong><button id=customize class=push>编辑</button></div>
 <div id=shortcuts></div><small id=emptyHint role=status></small></div></section>
 <section id=cards></section></main>
-<dialog id=plugins><h2>插件与首页</h2>
-<label>首页<input id=ch type=checkbox></label>
+<dialog id=plugins><h2>插件与桌面</h2><label>启动时显示每日一句<input type=checkbox id=welcome></label>
+<label>桌面<input id=ch type=checkbox></label>
 <label>Chiron · 互动小课<input type=checkbox id=ct></label>
 <label>Chronos · 月历<input type=checkbox id=cp></label>
-<fieldset><legend>在首页显示</legend>
+<fieldset><legend>在桌面显示</legend>
 <label>插件搜索栏<input type=checkbox id=searchBar></label>
 <label>常用插件栏<input type=checkbox id=favBar></label>
 <label>继续学习<input type=checkbox id=resume></label>
 <label>近期日程<input type=checkbox id=upcoming></label></fieldset>
-<small>首页默认留白。关闭插件后保留进度与日程。</small><p><button class=primary onclick="this.closest('dialog').close()">完成</button></p></dialog>
+<small>关闭插件后保留进度与日程。</small><p><button class=primary onclick="this.closest('dialog').close()">完成</button></p></dialog>
 <main id=blank hidden><article>所有插件都已关闭。<button id=enable>选择插件</button></article></main>
 <main id=calendar hidden>
 <div class=row><h2 id=month></h2><button id=prev aria-label=上月>‹</button><button id=today>今天</button><button id=after aria-label=下月>›</button><button class="primary push" id=add>＋ 日程</button></div>
@@ -729,11 +739,59 @@ $("findPlugin").onkeydown=e=>{
  }
 }
 document.onkeydown=e=>{
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&prefs.home&&prefs.searchBar&&!document.querySelector("dialog[open]")){
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&$("daily").hidden&&prefs.home&&prefs.searchBar&&!document.querySelector("dialog[open]")){
   e.preventDefault()
   switchTo("home")
   $("findPlugin").focus()
  }
+}
+
+// Local calendar days, independent of DST. No model call or network request.
+const lines=[
+ "愿你今天多问的一句为什么，成为明天多看懂的一处细节。",
+ "当你愿意听完一个人的故事，医学就有了具体的面孔。",
+ "今天读懂的一页书，或许有一天能让你把一句解释说得更清楚。",
+ "那束让你决定学医的光，也可以照亮今天这一小步。",
+ "能坦然说出「我还不确定」，也是一种专业的勇气。",
+ "记住一个病名之后，给这个名字背后的人也留一点位置。",
+ "愿你有追问到底的耐心，也有及时休息的从容。",
+ "每一次认真核对，都是在练习如何让人放心。",
+ "把一个复杂的道理讲给同学听，你也会听见自己还没想通的地方。",
+ "愿你走得很远，仍记得第一次想成为医生的那个傍晚。",
+ "今天只弄懂一个困扰你很久的问题，也值得高兴。",
+ "一个人的担心，也值得你像读一张图谱那样细心地读。",
+ "把昨天的错误讲明白，就是今天扎实的进步。",
+ "愿你保有改变医疗的野心，也保有为一个人停下脚步的温柔。",
+ "有些知识要重逢很多次，才会在需要时自然地想起。",
+ "一次诚恳的请教，能让两个人看见同一个盲点。",
+ "愿你在繁忙里，也给那个热爱医学的自己留一点时间。",
+ "学会把陌生的术语换成熟悉的话，也是一门值得练习的医术。",
+ "今天仔细听到的一个细节，或许会改变你明天提出的问题。",
+ "允许自己慢慢学会那些曾让你觉得遥不可及的事。",
+ "愿你每次翻开教材，都还带着一点对生命的好奇。"
+]
+function dailyLine(date){
+ const day=Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000
+ return lines[((day%lines.length)+lines.length)%lines.length]
+}
+function refreshDaily(){
+ $("daily").textContent=dailyLine(new Date())
+}
+function openDaily(){
+ refreshDaily()
+ $("topbar").hidden=$("layout").hidden=true
+ $("daily").hidden=false
+ $("daily").focus()
+}
+$("daily").onclick=()=>{
+ $("daily").hidden=true
+ $("topbar").hidden=$("layout").hidden=false
+ $("spaces").focus()
+}
+$("returnHome").onclick=openDaily
+if(typeof window!=="undefined"){
+ window.addEventListener("focus",refreshDaily)
+ window.setInterval(refreshDaily,30000)
 }
 
 const registry=[
@@ -748,7 +806,7 @@ function switchTo(id){
  const active=enabled.find(p=>p.id===id)||enabled[0]
  if(active&&active.id!=="home")prefs.lastTool=active.id
  prefs.current=active?.id
- $("location").textContent=({home:"首页",teach:"Chiron",plan:"Chronos"})[prefs.current]||"插件"
+ $("location").textContent=({home:"桌面",teach:"Chiron",plan:"Chronos"})[prefs.current]||"插件"
  $("searchBar").disabled=$("favBar").disabled=!prefs.home
  $("resume").disabled=!prefs.home||!prefs.teach
  $("upcoming").disabled=!prefs.home||!prefs.plan
@@ -776,6 +834,9 @@ for(const key of ["resume","upcoming","favBar","searchBar"]){
  $(key).checked=prefs[key]
  $(key).onchange=()=>{prefs[key]=$(key).checked;switchTo("home")}
 }
+$("welcome").checked=load("hx.welcome",true)
+$("welcome").onchange=()=>persist("hx.welcome",$("welcome").checked)
 syncDesk()
 switchTo(prefs.home?"home":prefs.lastTool||prefs.current)
+if($("welcome").checked)openDaily()
 </script></html>
