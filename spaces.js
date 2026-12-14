@@ -5,14 +5,6 @@ function makeSpace(id,name){
 let library=load("hx.spaces",null)||{selected:"all",spaces:[makeSpace("all","全局空间")]}
 let currentSpace=library.spaces.find(w=>w.id===library.selected)||library.spaces[0]
 let folderId="",itemEdit,creating=false,dragItem=null
-const scoped=key=>currentSpace.id==="all"?key:key+"."+currentSpace.id
-const spaceTitle=id=>library.spaces.find(w=>w.id===(id||"all"))?.name||"全局空间"
-function visibleEvents(){
- return load("hx.events",[]).filter(e=>currentSpace.id==="all"||e.space===currentSpace.id)
-}
-function hiddenEvents(){
- return currentSpace.id==="all"?[]:load("hx.events",[]).filter(e=>e.space!==currentSpace.id)
-}
 function storeDesk(){return persist("hx.spaces",library)}
 function choice(select,id,name){
  const opt=document.createElement("option")
@@ -30,20 +22,14 @@ function syncDesk(){
  $("message").value=currentSpace.draft
  $("chatSpace").textContent=currentSpace.name+" · 独立对话"
  $("chatInfo").textContent="通过连接设置中的 API 发送桌面指令和最近 8 条消息，请勿输入隐私资料。"
- for(const key of ["resume","upcoming","favBar","searchBar"])$(key).checked=prefs[key]
+ refreshLaunchButton()
  paintChat()
 }
 function enterSpace(id){
  const dest=library.spaces.find(w=>w.id===id)
  if(!dest)return
  $("assistantBox").removeAttribute("style");currentSpace=dest;library.selected=id;storeDesk()
- folderId="";dragItem=null;dragging=null;lessonRequest++
- for(const key of ["topic","doubt","data","report","answer"])$(key).value=""
- prefs=preferences();events=visibleEvents();$("filter").value="全部"
- first=new Date();first.setDate(1)
- s=load(scoped("helix2"),null)
- if(s)render();else start(sample,"离线示范 · 肺循环")
- syncDesk();switchTo(prefs.home?"home":prefs.lastTool)
+ folderId="";dragItem=null;syncDesk();drawDesk()
 }
 $("spaces").onchange=()=>enterSpace($("spaces").value)
 function configure(fresh){
@@ -75,10 +61,8 @@ $("saveSpace").onclick=()=>{
 }
 $("dropSpace").onclick=()=>{
  const id=currentSpace.id
- if(id==="all"||!confirm("永久删除「"+currentSpace.name+"」的全部笔记、网页、对话、课程和日程？"))return
- if(!persist("hx.events",hiddenEvents()))return
+ if(id==="all"||!confirm("永久删除「"+currentSpace.name+"」的全部笔记、网页、对话和习惯？"))return
  library.spaces=library.spaces.filter(w=>w.id!==id)
- for(const key of ["hx.plugins","helix2"])localStorage.removeItem(scoped(key))
  $("custom").close();enterSpace("all")
 }
 function editItem(kind,i){
@@ -141,6 +125,7 @@ $("rootFolder").onclick=()=>{folderId="";drawDesk()}
 $("rootFolder").ondragover=e=>e.preventDefault()
 $("rootFolder").ondrop=e=>{e.preventDefault();dropOn(null)}
 function drawDesk(){
+ refreshLaunchButton()
  const w=currentSpace,grid=$("icons")
  $("crumb").hidden=!folderId
  $("folderName").textContent=w.items.find(x=>x.id===folderId)?.name||""

@@ -28,7 +28,7 @@ function visit(w,launch=false){
  if(urls.length>1&&!confirm("准备打开以下网页，浏览器可能会拦截多个弹窗。\n"+urls.join("\n")))return
  $("gallery").close()
  if(currentSpace!==w)enterSpace(w.id)
- else if(prefs.home)switchTo("home")
+ else{folderId="";drawDesk()}
  if(!launch)return
  if(!urls.length){configure(false);return}
  for(const url of urls)openLink({url})
@@ -50,7 +50,7 @@ function setupAppearance(fresh){
   row.textContent=t.name+" · "+new URL(t.url).hostname
   row.prepend(box);list.append(row)
  }
- if(!list.children.length)list.textContent="先在桌面添加网页，勾选「加入启动环境」。"
+ if(!list.children.length)list.textContent="先在桌面添加网页，勾选「加入一键打开」。"
 }
 $("clearPic").onclick=()=>{
  imageTicket++;nextPicture="";$("wallpaper").value=""
@@ -75,7 +75,7 @@ $("wallpaper").onchange=async()=>{
  finally{if(ticket===imageTicket)$("saveSpace").disabled=false}
 }
 function copyDesk(w){
- const name=prompt("新桌面名称（复制壁纸、网页、文件夹、助手指令和插件偏好，不复制笔记、对话或日程）",w.name+" 副本")?.trim()
+ const name=prompt("新桌面名称（复制壁纸、网页、文件夹、助手指令和启动清单，不复制笔记、对话或日程）",w.name+" 副本")?.trim()
  if(!name)return
  if(name.length>36||library.spaces.some(x=>x.name===name))return alert("名称重复或超过 36 字。")
  const d=makeSpace(crypto.randomUUID(),name)
@@ -86,7 +86,6 @@ function copyDesk(w){
  d.launch=[...(w.launch||[])]
  library.spaces.push(d)
  if(!storeDesk()){library.spaces.pop();return}
- persist("hx.plugins."+d.id,load(w.id==="all"?"hx.plugins":"hx.plugins."+w.id,{}))
  showGallery()
 }
 function showGallery(){
@@ -102,7 +101,7 @@ function showGallery(){
   title.textContent=(w===currentSpace?"● ":"")+w.name
   summary.textContent=w.items.length+" 项 · "+launchUrls(w).length+" 个启动网页"
   const buttons=document.createElement("div");buttons.className="row"
-  buttons.append(makeButton("进入桌面",()=>visit(w)),makeButton("启动环境",()=>visit(w,true)),makeButton("复制",()=>copyDesk(w)))
+  buttons.append(makeButton("进入桌面",()=>visit(w)),makeButton(launchLabel(w),()=>visit(w,true)),makeButton("复制",()=>copyDesk(w)))
   card.append(pic,title,summary,buttons);grid.append(card)
  }
  if(!$("gallery").open)$("gallery").showModal()

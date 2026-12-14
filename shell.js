@@ -17,20 +17,13 @@ function refreshShell(){
 }
 $("capsule").onclick=()=>showStudio("run")
 $("deskList").onclick=showGallery
-$("quick").onclick=()=>{
- $("plugins").close()
- switchTo("home")
- if(!prefs.searchBar&&!prefs.favBar)return
- $("launcher").showModal()
- if(prefs.searchBar)$("findPlugin").focus()
-}
 $("toolsPage").onclick=()=>{$("resourceMenu").close();showStudio("res")}
 $("resources").onclick=()=>$("resourceMenu").showModal()
 for(const [id,dialog] of Object.entries({settings:"plugins",options:"plugins",link:"resourceMenu",note:"resourceMenu",folder:"resourceMenu",align:"resourceMenu"})){
  const original=$(id).onclick
  $(id).onclick=()=>{
   $(dialog).close()
-  if(dialog==="resourceMenu"&&prefs.current!=="home")switchTo("home")
+
   original()
  }
 }
@@ -59,7 +52,7 @@ if(typeof window!=="undefined"){
   if(e.key==="Escape"&&!$("assistantBox").hidden)$("hideChat").click()
   if((e.ctrlKey||e.metaKey)&&e.key==="/"){e.preventDefault();$("toggleAI").click()}
  })
- const bg=e=>!e.target.closest("button,dialog,textarea,input,select,article,aside,header,.tile,#assistantBox")&&prefs.current==="home"
+ const bg=e=>!e.target.closest("button,dialog,textarea,input,select,article,aside,header,.tile,#assistantBox")
  $("layout").oncontextmenu=e=>{if(bg(e)){e.preventDefault();$("resources").click()}}
  $("layout").ondblclick=e=>{if(bg(e))$("icons").hidden=!$("icons").hidden}
  const box=$("assistantBox"),handle=$("handle")

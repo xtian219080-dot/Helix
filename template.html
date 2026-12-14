@@ -3,21 +3,20 @@
 <button hidden id=daily title="点击进入工作空间" aria-describedby="dailyHelp"></button><span id=dailyHelp hidden>点击或按回车进入工作空间</span>
 <header id=topbar><button id=returnHome title="每日一句"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#20232b"/><g fill="none" stroke-linecap="round" stroke-width="2.3"><path d="M9 6C9 16 23 16 23 26" stroke="#a4b7ff"/><path d="M23 6C23 16 9 16 9 26" stroke="white"/><path d="M11 9H21M11 23H21" stroke="white" stroke-width="1.3"/></g></svg> Helix</button>
 <select id=spaces aria-label="切换桌面"></select><small id=location></small>
-<button id=home>桌面</button><button id=teach>小课</button><button id=plan>月历</button>
-<button class=push id=prepare>启动环境</button><button id=fullscreen>全屏</button><time id=clock></time></header>
+<button class=push id=prepare>设置启动网页</button><button id=fullscreen>全屏</button><time id=clock></time></header>
 <dialog id=gallery><button id=overview hidden></button><div class=row><h2>我的桌面</h2><button class="push primary" id=newSpace>＋ 新桌面</button><button onclick="this.closest('dialog').close()">关闭</button></div>
-<small>进入只切换桌面。启动环境会打开预先选好的网页。</small><div id=previews></div></dialog>
+<small>进入只切换桌面。一键打开会启动选定网页。</small><div id=previews></div></dialog>
 <dialog id=custom><h2>桌面设置</h2>
 <label>名称<input id=spaceName maxlength=36></label>
 <label>桌面背景<select id=wall><option value=coast>晴海</option><option value=sky>雾蓝</option><option value=mint>松绿</option><option value=rose>暮粉</option><option value=plain>素白</option></select></label>
 <label>本地壁纸<input id=wallpaper type=file accept="image/png,image/jpeg,image/webp"></label>
 <button id=clearPic>恢复预设背景</button><small id=picInfo></small>
 <label>桌面助手指令<textarea id=persona rows=2 maxlength=1200 placeholder="例如：先听我的理解，再通过提问引导我。"></textarea></label>
-<fieldset><legend>启动时打开</legend><div id=launchChoices></div></fieldset>
+<fieldset><legend>一键打开的网页</legend><div id=launchChoices></div></fieldset>
 <label>AI 对话框<select id=side><option value=right>靠右</option><option value=left>靠左</option><option value=off>隐藏</option></select></label>
 <div class=row><button id=dropSpace>删除空间</button><button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary id=saveSpace>保存</button></div></dialog>
 <dialog id=entry><h2 id=entryHeading></h2><label>名称<input id=itemName maxlength=72></label>
-<label id=linkLabel>网址<input id=itemUrl placeholder="https://…"></label><label id=autoLabel><input type=checkbox id=autoOpen> 加入启动环境</label>
+<label id=linkLabel>网址<input id=itemUrl placeholder="https://…"></label><label id=autoLabel><input type=checkbox id=autoOpen> 加入一键打开</label>
 <label id=noteLabel>笔记<textarea id=itemNote rows=7></textarea></label>
 <label id=parentLabel>位置<select id=parentFolder></select></label>
 <div class=row><button id=dropItem>删除</button><button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary id=saveItem>保存</button></div></dialog>
@@ -33,62 +32,17 @@
 <div id=crumb hidden><button id=rootFolder>‹ 桌面</button>　<strong id=folderName></strong></div>
 <div id=icons></div></section><dialog id=launcher><div class=row><strong>快速打开</strong><button class=push onclick="this.closest('dialog').close()">关闭</button></div>
 <div id=searchBox><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-<input type=search id=findPlugin placeholder="搜索工具或功能" aria-label="搜索工具或功能" autocomplete=off><kbd>Ctrl K</kbd></div>
-<div id=favGroup><div class=row><strong id=favTitle>常用工具</strong><button id=customize class=push>编辑</button></div>
-<div id=shortcuts></div><small id=emptyHint role=status></small></div></dialog>
-<section id=cards></section></main>
-<dialog id=plugins><h2>设置</h2><div class=row><button id=options>桌面外观与启动</button><button id=settings>AI 连接</button><button id=quick>搜索工具</button></div>
+<input type=search id=findPlugin placeholder="搜索本桌面资源" aria-label="搜索本桌面资源" autocomplete=off><kbd>Ctrl K</kbd></div>
+<div id=shortcuts></div><small id=emptyHint role=status></small></dialog></main>
+<dialog id=plugins><h2>设置</h2><div class=row><button id=options>桌面外观与启动</button><button id=settings>AI 连接</button><button id=quick>搜索资源</button></div>
 <small>Ctrl K 搜索 · Ctrl / 助手 · Esc 关闭浮窗</small><label>启动时显示每日一句<input type=checkbox id=welcome></label>
-<input hidden id=ch type=checkbox>
-<label>Chiron · 互动小课<input type=checkbox id=ct></label>
-<label>Chronos · 月历<input type=checkbox id=cp></label>
-<fieldset><legend>桌面与搜索</legend>
-<label>工具搜索栏<input type=checkbox id=searchBar></label>
-<label>常用工具栏<input type=checkbox id=favBar></label>
-<label>继续学习<input type=checkbox id=resume></label>
-<label>近期日程<input type=checkbox id=upcoming></label></fieldset>
-<small>关闭工具后保留进度与日程。</small><p><button class=primary onclick="this.closest('dialog').close()">完成</button></p></dialog>
-<main id=blank hidden><article>所有工具都已关闭。<button id=enable>选择工具</button></article></main>
-<main id=calendar hidden>
-<div class=row><h2 id=month></h2><button id=prev aria-label=上月>‹</button><button id=today>今天</button><button id=after aria-label=下月>›</button><button class="primary push" id=add>＋ 日程</button></div>
-<p><small id=count></small></p>
-<div id=grid></div>
-<small>点击日期添加，点击事项编辑，拖到另一天即可改期。</small>
-<div class=row><h2>本月清单</h2><select class=push id=filter aria-label=分类><option>全部</option><option>考试</option><option>复习</option><option>课程</option><option>其他</option></select></div>
-<div id=list></div></main>
-<dialog id=editor><form id=form>
-<h2>安排日程</h2><label>事项<input id=task required maxlength=120></label>
-<label>日期<input id=date type=date min=1000-01-01 max=9999-12-31 required></label>
-<div class=row><label>时间（留空为全天）<input type=time id=time></label><label>类别<select id=kind><option>复习</option><option>考试</option><option>课程</option><option>其他</option></select></label></div>
-<div class=row><button type=button id=remove>删除</button><button type=button class=push onclick="this.closest('dialog').close()">取消</button><button class=primary>保存</button></div></form></dialog>
-<main id=classroom hidden><div class=row><strong>互动小课</strong><button class=push id=schedule>安排复习</button><button id=create class=primary>＋ 新课</button></div><br><div class=row><em id=source></em><small class=push id=status></small></div><h1 id=title></h1><p id=goal></p><nav id=steps></nav>
-<article><h2 id=q></h2><p id=board></p><div id=answers></div><section id=review hidden>
-<label for=answer>先不看答案，用自己的话回应开课时的困惑。</label>
-<textarea id=answer rows=5 placeholder="我原先以为……现在我认为……因为……"></textarea>
-<div class=row><button id=grade class=primary>请老师点评</button><button id=rubric>查看自评要点</button></div>
-<details id=manual><summary>通过 ChatGPT / Gemini 网页点评</summary>
-<button id=askweb>复制点评指令</button>　<a href="https://chatgpt.com/" target=_blank rel=noopener>ChatGPT ↗</a>　<a href="https://gemini.google.com/app" target=_blank rel=noopener>Gemini ↗</a>
-<textarea id=report rows=4 placeholder="把 AI 返回的点评 JSON 粘贴到这里"></textarea><button id=apply>导入点评</button></details>
-<p id=reviewError role=status style="color:#9a4a25"></p>
-<section id=results hidden><h2>老师的反馈</h2><div id=notes></div><button id=retry>按建议再讲一次</button></section>
-<details id=history><summary>之前的复述与点评</summary><div id=past></div></details>
-</section><p id=feedback></p><div class=row><button id=hint>给我提示</button><button id=next class="primary push">继续</button></div></article>
-<footer>Chiron · 0.2　仅供学习，医学内容请对照教材核实。<button id=reset>重学本课</button><button id=demo>示范课</button></footer></main>
+<p><button class=primary onclick="this.closest('dialog').close()">完成</button></p></dialog>
 <dialog id=panel><div class=row><h2>连接设置</h2><button class=push onclick="this.closest('dialog').close()">关闭</button></div>
-<p>会员网页模式可直接使用。新课中复制教学指令，去网页版生成课程，再粘贴回 Helix。</p>
+<p>连接用于桌面助手和协作工坊。没有接口也能使用离线习惯。</p>
 <label>OpenAI 兼容 Base URL<input id=base placeholder="https://你的服务域名/v1"></label>
 <label>模型 ID（按账号可用模型修改）<input id=model></label>
 <label>API Key（仅本页内存，刷新清除）<input id=key type=password autocomplete=off></label>
 <small id=notice></small><p><button id=forget>清空密钥</button> <button class=primary onclick="this.closest('dialog').close()">完成</button></p></dialog>
-<dialog id=lesson><div class=row><h2>先说说你的困惑</h2><button class=push onclick="this.closest('dialog').close()">关闭</button></div>
-<label for=topic>你在学什么？可以附上教材节选</label><textarea id=topic rows=4 placeholder="例如：我总是混淆前负荷和后负荷。也可以粘贴一段教材，勿含患者信息。"></textarea>
-<label for=doubt>你现在怎么理解？哪一步想不通？</label>
-<textarea id=doubt rows=3 placeholder="我以为动脉血都富含氧，所以想不通肺动脉为什么是例外。也可以直接说完全没头绪。"></textarea>
-<button id=generate class=primary>通过 API 生成一节课</button>
-<details open><summary>用 ChatGPT Plus 或 Google AI Pro 网页生成</summary>
-<p><button id=copy>复制教学指令</button>　<a href="https://chatgpt.com/" target=_blank rel=noopener>ChatGPT ↗</a>　<a href="https://gemini.google.com/app" target=_blank rel=noopener>Gemini ↗</a></p>
-<textarea id=data rows=4 placeholder="把 AI 返回的完整 JSON 粘贴到这里"></textarea><button id=load>导入并开始</button></details>
-<small>只保留最近一节课，新课会替换当前进度。API 请求可能收费。</small><p id=error role=alert></p></dialog>
 </div>
 <section id=assistantBox hidden>
 <div class=row id=handle><strong>✧　学习助手</strong><button class=push id=clearChat>清空</button><button id=hideChat aria-label="收起对话">×</button></div>

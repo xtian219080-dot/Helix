@@ -13,7 +13,7 @@ const factory=element
 document.createElement=()=>Object.assign(factory(),{dataset:{},setAttribute(){}})
 for(const id of ids)elements[id]=document.createElement()
 document.getElementById=id=>elements[id]
-elements.filter.value="全部"
+localStorage["hx.events"]="old";localStorage.helix2="old"
 `
 const checks=`
 assert.equal($("daily").hidden===true,false)
@@ -35,101 +35,29 @@ $("welcome").checked=false;$("welcome").onchange();assert.strictEqual(load("hx.w
 
 $("deskList").onclick();assert($("gallery").open);$("gallery").close()
 $("resources").onclick();assert($("resourceMenu").open);$("resourceMenu").close()
-$("quick").onclick();assert($("launcher").open)
-$("launcher").close()
-assert.equal($("shortcuts").children.length,2)
-$("customize").onclick()
-$("shortcuts").children[0].onclick()
-$("customize").onclick()
-assert.deepEqual(load("hx.plugins",{}).pins,["plan"])
-assert.equal($("shortcuts").children.length,1)
-assert.equal(matchingPlugins(" CHIRON ")[0].id,"teach")
-assert.equal(matchingPlugins("日历")[0].id,"plan")
-assert.equal(matchingPlugins("no-match").length,0)
-$("findPlugin").value="教师";$("findPlugin").oninput()
-$("findPlugin").onkeydown({key:"Enter",isComposing:true})
-assert(!$("workspace").hidden)
-$("findPlugin").onkeydown({key:"Enter"})
-assert(!$("classroom").hidden)
-$("home").onclick()
-for(const key of ["searchBar","favBar"]){$(key).checked=false;$(key).onchange()}
-assert($("searchBox").hidden&&$("favGroup").hidden)
-for(const key of ["searchBar","favBar"]){$(key).checked=true;$(key).onchange()}
-assert(!$("launcher").hidden)
-
-assert(!$("workspace").hidden);assert.equal($("cards").children.length,0)
-$("resume").checked=true;$("resume").onchange();assert.equal($("cards").children.length,1)
-$("cards").children[0].onclick();assert(!$("classroom").hidden)
-$("ch").checked=false;$("ch").onchange()
-assert.equal(dates(new Date(2024,1,1))[0],"2024-01-29")
-assert(dates(new Date(2024,1,1)).includes("2024-02-29"))
-assert(dates(new Date(2026,11,1)).includes("2027-01-01"))
-$("schedule").onclick()
-assert($("editor").open&&$("task").value.includes("肺动脉"))
-$("date").value="2099-12-01";$("form").onsubmit({preventDefault(){}})
-assert.equal(events.length,1)
-$("ch").checked=true;$("ch").onchange();$("upcoming").checked=true;$("upcoming").onchange()
-assert.equal($("cards").children.length,2);$("cards").children[1].onclick();assert(!$("calendar").hidden)
-$("ch").checked=false;$("ch").onchange()
-assert.equal(forMonth(events,"2099-12","考试").length,0)
-edit(events[0].date,events[0]);$("task").value="test";$("form").onsubmit({preventDefault(){}})
-assert.equal(events[0].title,"test")
-dragging=events[0];$("grid").children[8+(first.getDay()+6)%7].ondrop({preventDefault(){}})
-assert.equal(events[0].date,"2099-12-02")
-edit(events[0].date,events[0]);$("remove").onclick()
-assert.equal(load("hx.events",null).length,0)
-$("cp").checked=false;$("cp").onchange();assert($("calendar").hidden);assert.equal(matchingPlugins("日历").length,0)
-$("topic").value="循环";$("doubt").value="血氧疑惑";assert(promptFor().includes("血氧疑惑"));accept(JSON.stringify(sample),'测试')
-for(let n of [1,0,2]){$("answers").children[n].onclick();$("next").onclick()}
-assert(!$("review").hidden);assert.throws(grading)
-$("results").scrollIntoView=()=>{}
-$("answer").value='测试回答';$("answer").oninput();s=JSON.parse(localStorage.helix2);render();assert(grading().includes('测试回答'))
-let fetch=async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(fields)}}]})})
-$("base").value="https://example.org/v1";$("model").value="test"
-$("grade").onclick().then(()=>{
-assert(!($("results").hidden));$("retry").onclick();assert(s.rounds.length===1);assert(!s.draft);assert(!$("history").hidden)
-$("answer").value='更好的回答';$("answer").oninput();assert(grading().includes('测试回答'));receive(JSON.stringify(fields));assert.equal(s.rounds.length,2)
-}).then(async()=>{
- const before=JSON.stringify(s)
- assert.throws(()=>accept("not json","测试"))
- assert.throws(()=>receive("{}"))
+$("quick").onclick();assert($("launcher").open);$("launcher").close()
+let fetch
+;(async()=>{
  fetch=async()=>({status:401,ok:false})
- await $("grade").onclick()
- assert($("reviewError").textContent.includes("认证"))
- assert.equal(JSON.stringify(s),before)
- fetch=async()=>({ok:true,json:async()=>({choices:[]})})
- await assert.rejects(core.ask("test"),/兼容性/)
- $("ct").checked=false;$("ct").onchange()
- assert(!$("blank").hidden)
- $("ct").checked=true;$("ct").onchange()
- assert(!$("classroom").hidden)
- assert.equal(JSON.stringify(s),before)
+ $("base").value="https://example.org/v1";$("model").value="test"
+ await assert.rejects(core.ask("test"),/认证/)
  assert.throws(()=>webUrl("javascript:alert(1)"))
  assert.equal(webUrl("https://example.org"),"https://example.org/")
  const a=makeSpace("a","解剖"),b=makeSpace("b","组胚")
  library.spaces.push(a,b)
  enterSpace("a")
- assert.equal(s.draft,"")
- assert.equal(prefs.plan,true)
- edit("2026-12-24",null,"测试 A");$("form").onsubmit({preventDefault(){}})
- assert.equal(events[0].space,"a")
  $("message").value="a only";$("message").oninput()
  let complete
  fetch=()=>new Promise(resolve=>complete=resolve)
  const response=$("send").onclick()
  enterSpace("b")
- assert.equal(events.length,0)
+
  assert.equal($("message").value,"")
  complete({ok:true,json:async()=>({choices:[{message:{content:"reply a"}}]})})
  await response
  assert.equal(b.chat.length,0)
  assert.equal(a.chat[1].text,"reply a")
- edit("2026-12-25",null,"测试 B");$("form").onsubmit({preventDefault(){}})
- enterSpace("all")
- assert.equal(events.length,2)
- assert.equal(s.rounds.length,2)
  enterSpace("a")
- assert.equal(events.length,1)
  const folder={id:"folder",kind:"folder",parent:""}
  dragItem={id:"note",kind:"note",parent:""}
  a.items.push(folder,dragItem)
@@ -137,7 +65,7 @@ $("answer").value='更好的回答';$("answer").oninput();assert(grading().inclu
  assert.equal(a.items[1].parent,"folder")
  dragItem=a.items[1];dropOn(null)
  assert.equal(a.items[1].parent,"")
- console.log("PASS · isolated workspace data, delayed chat, calendar merge, folder moves")
+ console.log("PASS · isolated workspace data, delayed chat, folder moves")
  assert.throws(()=>parseOutline("AI | -3 | 不合法"))
  assert.throws(()=>parseOutline("AI | 0 | 无时长"))
  assert.equal(parseOutline("协作｜10｜核对").length,1)
@@ -189,7 +117,7 @@ $("answer").value='更好的回答';$("answer").oninput();assert(grading().inclu
  assert($("finishStep").hidden)
  console.log("PASS · resource selection, stale response guards, plan validation, 30 min routine, resume and completion")
  const originalSpace=currentSpace
- const draftBefore=s.draft
+ const draftBefore=currentSpace.draft
  document.documentElement={requestFullscreen:async()=>{document.fullscreenElement=true}}
  document.exitFullscreen=async()=>{document.fullscreenElement=null}
  await $("fullscreen").onclick()
@@ -197,7 +125,7 @@ $("answer").value='更好的回答';$("answer").oninput();assert(grading().inclu
  await $("fullscreen").onclick()
  assert.equal($("fullscreen").textContent,"全屏")
  assert.equal(currentSpace,originalSpace)
- assert.equal(s.draft,draftBefore)
+ assert.equal(currentSpace.draft,draftBefore)
  const web={id:"deskURL",kind:"link",name:"Study",url:"https://example.org/private",parent:""}
  currentSpace.items.push(web,{...web,id:"copyURL"})
  currentSpace.launch=["deskURL","copyURL"]
@@ -219,8 +147,13 @@ $("answer").value='更好的回答';$("answer").oninput();assert(grading().inclu
  cloned.items[0].name="独立修改"
  assert.notEqual(cloned.items[0].name,currentSpace.items[0].name)
  console.log("PASS · fullscreen state, launch vs enter, deduplication and copy isolation")
- console.log("PASS · calendar, plugin toggles, lessons, feedback, API error recovery")
-})
+ assert.equal(localStorage["hx.events"],"old")
+ assert.equal(localStorage.helix2,"old")
+ assert.equal(launchLabel(currentSpace),"打开 1 个网页")
+ assert.equal(launchLabel(b),"设置启动网页")
+ assert.equal(resourceMatches("Study").length,2)
+ console.log("PASS · launch labels, resource search, retained legacy data")
+})()
 `
 const ids=[...html.matchAll(/\sid=([a-zA-Z]+)/g)].map(m=>m[1])
 require('assert').equal(ids.length,new Set(ids).size)

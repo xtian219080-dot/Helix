@@ -21,6 +21,7 @@ function lineIn(parent,text){
 function openLink(t){window.open(webUrl(t.url),"_blank","noopener,noreferrer")}
 function messageStudio(text=""){$("studioMsg").textContent=text}
 function drawTools(){
+ refreshLaunchButton()
  const st=studioState(),rows=$("toolRows")
  rows.replaceChildren()
  if(!toolsHere().length)rows.textContent="先登记一项资源，或在桌面添加网页。"

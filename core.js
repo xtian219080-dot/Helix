@@ -19,3 +19,10 @@ $("notice").textContent="填写包含版本路径的服务根地址，自动追�
 $("settings").onclick=()=>$("panel").showModal()
 $("forget").onclick=()=>$("key").value=""
 $("base").oninput=$("forget").onclick
+function load(name,fallback){
+ try{return JSON.parse(localStorage.getItem(name))??fallback}catch{return fallback}
+}
+function persist(name,obj){
+ try{localStorage.setItem(name,JSON.stringify(obj));return true}
+ catch{alert("本地存储不可用，请检查浏览器设置。");return false}
+}
