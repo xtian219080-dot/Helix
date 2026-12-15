@@ -19,6 +19,15 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+#if NET48
+        try
+        {
+            System.Net.ServicePointManager.SecurityProtocol |=
+                System.Net.SecurityProtocolType.Tls12 | (System.Net.SecurityProtocolType)12288;
+        }
+        catch { }
+        try { Win32Interop.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
+#endif
 
         // Single-instance check
         _singleInstanceMutex = new Mutex(true, "Local\\Helix_v015_SingleInstance", out bool createdNew);

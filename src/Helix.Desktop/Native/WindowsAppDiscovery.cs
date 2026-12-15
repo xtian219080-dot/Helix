@@ -1,5 +1,6 @@
 using System.IO;
 using Microsoft.Win32;
+using Helix.Core;
 using Helix.Core.Link;
 using Helix.Core.Models;
 
@@ -28,7 +29,7 @@ internal static class WindowsAppDiscovery
             path = path.Trim().Trim('"');
             if (LinkCatalogService.IsSystemNoisePath(path)) return;
             if (string.IsNullOrWhiteSpace(title)) title = LinkCatalogService.CleanDisplayName(path);
-            if (NoiseTitleFragments.Any(f => title.Contains(f, StringComparison.OrdinalIgnoreCase))) return;
+            if (NoiseTitleFragments.Any(f => title.ContainsIgnoreCase(f))) return;
             if (!seenPaths.Add(path)) return;
 
             results.Add(new LinkResource
@@ -66,7 +67,7 @@ internal static class WindowsAppDiscovery
                         using var sub = key.OpenSubKey(subName);
                         string? exePath = sub?.GetValue("") as string;
                         if (string.IsNullOrWhiteSpace(exePath)) continue;
-                        exePath = Environment.ExpandEnvironmentVariables(exePath.Trim().Trim('"'));
+                        exePath = Environment.ExpandEnvironmentVariables(exePath!.Trim().Trim('"'));
                         if (File.Exists(exePath))
                             TryAdd(LinkCatalogService.CleanDisplayName(subName), exePath, "app");
                     }
@@ -77,11 +78,12 @@ internal static class WindowsAppDiscovery
         }
 
         // 3. Currently visible user windows (catches portable / Store / QQ / WeChat apps!)
+        uint selfPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
         Win32Interop.EnumWindows((hWnd, _) =>
         {
             if (!Win32Interop.IsWindowVisible(hWnd)) return true;
             Win32Interop.GetWindowThreadProcessId(hWnd, out uint pid);
-            if (pid == (uint)Environment.ProcessId) return true;
+            if (pid == selfPid) return true;
             string? exe = Win32Interop.GetProcessImagePath(pid);
             if (!string.IsNullOrWhiteSpace(exe) && File.Exists(exe))
                 TryAdd(LinkCatalogService.CleanDisplayName(exe!), exe!, "app");
@@ -106,7 +108,7 @@ internal static class WindowsAppDiscovery
             foreach (string sub in Directory.EnumerateDirectories(dir))
             {
                 string name = Path.GetFileName(sub);
-                if (name.StartsWith('.') || name.Equals("Accessibility", StringComparison.OrdinalIgnoreCase) ||
+                if (name.StartsWith(".") || name.Equals("Accessibility", StringComparison.OrdinalIgnoreCase) ||
                     name.Equals("Administrative Tools", StringComparison.OrdinalIgnoreCase) ||
                     name.Equals("Windows System", StringComparison.OrdinalIgnoreCase))
                     continue;

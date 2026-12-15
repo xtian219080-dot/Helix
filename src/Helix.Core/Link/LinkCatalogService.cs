@@ -107,7 +107,7 @@ public static class LinkCatalogService
     {
         if (string.IsNullOrWhiteSpace(path)) return "未命名";
         if (IsWebsite(path) && Uri.TryCreate(path, UriKind.Absolute, out var uri))
-            return uri.Host.Replace("www.", "", StringComparison.OrdinalIgnoreCase);
+            return uri.Host.ReplaceIgnoreCase("www.", "");
 
         string name = GetBaseName(path.Trim());
         foreach (string ext in new[] { ".exe", ".lnk", ".url" })
@@ -222,9 +222,9 @@ public static class LinkCatalogService
 
         // 2. Partial contains match (title or cleaned exe name)
         var partial = list.Where(r =>
-            r.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-            CleanDisplayName(r.Path).Contains(q, StringComparison.OrdinalIgnoreCase) ||
-            r.Aliases.Any(a => a.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+            r.Title.ContainsIgnoreCase(q) ||
+            CleanDisplayName(r.Path).ContainsIgnoreCase(q) ||
+            r.Aliases.Any(a => a.ContainsIgnoreCase(q))).ToList();
         var dedupPartial = DeduplicateByPath(partial);
         if (dedupPartial.Count == 1)
             return new ResourceMatchResult(ResourceMatchStatus.Single, dedupPartial[0], dedupPartial);

@@ -28,13 +28,37 @@ jobs:
         run: |
           dotnet run --project tests/Helix.Tests/Helix.Tests.csproj -c Release
 
-      - name: Publish Helix v0.15 Windows x64 Portable Bundle
+      - name: Build Zero-Install ~1MB Windows Package (.NET Framework 4.8 Built-in)
+        shell: pwsh
+        run: |
+          $zDir = "dist/Helix-v0.15-win-x64-zero-install"
+          if (Test-Path $zDir) { Remove-Item -Recurse -Force $zDir }
+          dotnet build src/Helix.Desktop/Helix.Desktop.csproj `
+            -c Release `
+            -f net48 `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o $zDir
+          Remove-Item -Force -ErrorAction SilentlyContinue "$zDir\*.pdb","$zDir\*.xml"
+          if (Test-Path "$zDir\runtimes\win-x64\native\WebView2Loader.dll") {
+            Copy-Item "$zDir\runtimes\win-x64\native\WebView2Loader.dll" "$zDir\WebView2Loader.dll" -Force
+          }
+          Copy-Item "README.md" "$zDir\使用说明.md"
+          if (-not (Test-Path "$zDir\Helix.exe")) {
+            Write-Error "net48 Helix.exe was not produced!"
+            exit 1
+          }
+          Compress-Archive -Path "$zDir\*" -DestinationPath "dist/Helix-v0.15-win-x64-zero-install.zip" -Force
+          Get-Item "dist/Helix-v0.15-win-x64-zero-install.zip"
+
+      - name: Publish Self-Contained .NET 8 Windows x64 Bundle
         shell: pwsh
         run: |
           $outDir = "dist/Helix-v0.15-win-x64"
           if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
           dotnet publish src/Helix.Desktop/Helix.Desktop.csproj `
             -c Release `
+            -f net8.0-windows `
             -r win-x64 `
             --self-contained true `
             -p:PublishSingleFile=false `
@@ -43,34 +67,16 @@ jobs:
             -p:DebugSymbols=false `
             -o $outDir
           Copy-Item "README.md" "$outDir\使用说明.md"
-          if (-not (Test-Path "$outDir\Helix.exe")) {
-            Write-Error "Helix.exe was not produced!"
-            exit 1
-          }
           Compress-Archive -Path "$outDir\*" -DestinationPath "dist/Helix-v0.15-win-x64.zip" -Force
           Get-Item "dist/Helix-v0.15-win-x64.zip"
-
-          $liteDir = "dist/Helix-v0.15-win-x64-lite"
-          if (Test-Path $liteDir) { Remove-Item -Recurse -Force $liteDir }
-          dotnet publish src/Helix.Desktop/Helix.Desktop.csproj `
-            -c Release `
-            -r win-x64 `
-            --self-contained false `
-            -p:DebugType=none `
-            -p:DebugSymbols=false `
-            -o $liteDir
-          Remove-Item -Force -ErrorAction SilentlyContinue "$liteDir\*.xml"
-          Copy-Item "README.md" "$liteDir\使用说明.md"
-          Compress-Archive -Path "$liteDir\*" -DestinationPath "dist/Helix-v0.15-win-x64-lite.zip" -Force
-          Get-Item "dist/Helix-v0.15-win-x64-lite.zip"
 
       - name: Upload Windows Portable Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Helix-v0.15-win-x64
           path: |
+            dist/Helix-v0.15-win-x64-zero-install.zip
             dist/Helix-v0.15-win-x64.zip
-            dist/Helix-v0.15-win-x64-lite.zip
 
       - name: Publish GitHub Release
         if: github.ref == 'refs/heads/main'
@@ -80,17 +86,16 @@ jobs:
           $tag = "v0.15.0"
           $title = "Helix v0.15 — 体验重构与日常可用性版本"
           $notes = @"
-          ## Helix v0.15 (Windows x64)
+          ## Helix v0.15 (Windows 10 / 11 x64)
 
-          提供两个版本，功能完全一致：
-          - **`Helix-v0.15-win-x64-lite.zip`（推荐，仅 ~755 KB，秒下）**：需本机已安装微软官方 [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/thank-you/runtime-desktop-8.0.14-windows-x64-installer)（微软官方 CDN 国内满速）。
-          - **`Helix-v0.15-win-x64.zip`（约 70 MB 完整自包含版）**：免装任何运行环境，解压即用。
+          - **`Helix-v0.15-win-x64-zero-install.zip`（强烈推荐 · 仅约 1 MB · 免装任何运行库）**：直接调用 Windows 10/11 系统自带的 .NET Framework 4.8 与 Edge WebView2，秒速下载、解压双击 `Helix.exe` 即用！
+          - **`Helix-v0.15-win-x64.zip`（约 70 MB · .NET 8 自包含完整版）**：备用离线自包含版本。
 
-          解压后先退出旧版，双击 `Helix.exe` 即可运行（自动兼容无损迁移旧版 v0.14.1 的资源、对话、外观与 Windows 凭据管理器 API 密钥）。
+          使用前请先从托盘退出旧版 `HelixStrand0141.exe`，启动 v0.15 后将自动无损迁移旧版数据与 Windows 凭据管理器中的 API 密钥。
           "@
           if (gh release view $tag 2>$null) {
-            gh release upload $tag dist/Helix-v0.15-win-x64.zip dist/Helix-v0.15-win-x64-lite.zip --clobber
+            gh release upload $tag dist/Helix-v0.15-win-x64-zero-install.zip dist/Helix-v0.15-win-x64.zip --clobber
             gh release edit $tag --title $title --notes $notes
           } else {
-            gh release create $tag dist/Helix-v0.15-win-x64.zip dist/Helix-v0.15-win-x64-lite.zip --title $title --notes $notes
+            gh release create $tag dist/Helix-v0.15-win-x64-zero-install.zip dist/Helix-v0.15-win-x64.zip --title $title --notes $notes
           }

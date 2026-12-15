@@ -111,7 +111,7 @@ public static class IntentRouter
     }
 
     public static bool IsHighRiskPrompt(string text) =>
-        DestructiveKeywords.Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase));
+        DestructiveKeywords.Any(k => text.ContainsIgnoreCase(k));
 
     public static bool TryExtractOpenQuery(string text, out string target)
     {
@@ -136,8 +136,8 @@ public static class IntentRouter
                 rest = rest.TrimEnd(' ', '」', '"', '。', '!', '！');
                 // If user asks a complex question starting with "打开X之后怎么...", let AI answer
                 if (rest.Length > 0 && rest.Length <= 80 &&
-                    !rest.Contains('？') && !rest.Contains('?') &&
-                    !rest.Contains("怎么") && !rest.Contains("如何") && !rest.Contains("为什么"))
+                    !rest.ContainsChar('？') && !rest.ContainsChar('?') &&
+                    !rest.ContainsIgnoreCase("怎么") && !rest.ContainsIgnoreCase("如何") && !rest.ContainsIgnoreCase("为什么"))
                 {
                     target = rest;
                     return true;
@@ -151,13 +151,13 @@ public static class IntentRouter
     private static bool IsContinueRecentIntent(string text)
     {
         string[] phrases = ["继续昨天的事情", "继续昨天", "继续上次", "恢复上次", "接上回"];
-        return phrases.Any(p => text.Contains(p, StringComparison.OrdinalIgnoreCase));
+        return phrases.Any(p => text.ContainsIgnoreCase(p));
     }
 
     private static ScenePrepRule? MatchScenePrep(HelixState state, string text)
     {
         // Only trigger scene prep for short direct preparation utterances (not long study questions!)
-        if (text.Length > 18 || text.Contains('？') || text.Contains('?')) return null;
+        if (text.Length > 18 || text.ContainsChar('？') || text.ContainsChar('?')) return null;
 
         bool hasPrepCue =
             text.StartsWith("我想", StringComparison.Ordinal) ||
@@ -170,14 +170,14 @@ public static class IntentRouter
         if (!hasPrepCue) return null;
 
         // Avoid hijacking specific study questions like "我想学习医学导论的框架" -> let Nexus handle
-        if (text.Contains("什么") || text.Contains("怎么") || text.Contains("规划") || text.Contains("介绍") || text.Contains("导论"))
+        if (text.ContainsIgnoreCase("什么") || text.ContainsIgnoreCase("怎么") || text.ContainsIgnoreCase("规划") || text.ContainsIgnoreCase("介绍") || text.ContainsIgnoreCase("导论"))
             return null;
 
         foreach (var rule in state.SceneRules)
         {
-            if (text.Contains(rule.Name, StringComparison.OrdinalIgnoreCase))
+            if (text.ContainsIgnoreCase(rule.Name))
                 return rule;
-            if (rule.Triggers.Any(t => !string.IsNullOrWhiteSpace(t) && text.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            if (rule.Triggers.Any(t => !string.IsNullOrWhiteSpace(t) && text.ContainsIgnoreCase(t)))
                 return rule;
         }
         return null;

@@ -65,7 +65,7 @@ public static class NexusPromptBuilder
             sb.AppendLine("【Strand 个人理解与偏好】");
             if (!string.IsNullOrWhiteSpace(state.Config.CustomGuidance))
                 sb.AppendLine($"- 用户自定义指引：{state.Config.CustomGuidance.Trim()}");
-            foreach (var note in state.MemoryNotes.TakeLast(12))
+            foreach (var note in state.MemoryNotes.TakeLastCompat(12))
             {
                 if (!string.IsNullOrWhiteSpace(note.Content))
                     sb.AppendLine($"- ({note.Category}) {note.Content.Trim()}");

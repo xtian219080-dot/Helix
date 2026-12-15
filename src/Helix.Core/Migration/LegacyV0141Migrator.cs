@@ -131,7 +131,7 @@ public static class LegacyV0141Migrator
                 if (pos + 4 > data.Length) return null;
                 int charLen = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(pos, 4)); pos += 4;
                 if (charLen < 0 || charLen >= 32768 || pos + charLen * 2 > data.Length) return null;
-                space.Messages.Add(Encoding.Unicode.GetString(data.Slice(pos, charLen * 2)));
+                space.Messages.Add(Encoding.Unicode.GetString(data.Slice(pos, charLen * 2).ToArray()));
                 pos += charLen * 2;
             }
 
@@ -154,7 +154,7 @@ public static class LegacyV0141Migrator
         byte[] raw = new byte[totalBytes];
         for (int i = 0; i < totalBytes; i++)
         {
-            if (!byte.TryParse(hex.AsSpan(i * 2, 2), System.Globalization.NumberStyles.HexNumber, null, out raw[i]))
+            if (!byte.TryParse(hex.Substring(i * 2, 2), System.Globalization.NumberStyles.HexNumber, null, out raw[i]))
                 return null;
         }
         int payloadLen = totalBytes - 1;
@@ -171,8 +171,8 @@ public static class LegacyV0141Migrator
         foreach (var rawLine in iniText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
             var line = rawLine.Trim();
-            if (line.Length == 0 || line.StartsWith(';') || line.StartsWith('#')) continue;
-            if (line.StartsWith('[') && line.EndsWith(']'))
+            if (line.Length == 0 || line.StartsWith(";") || line.StartsWith("#")) continue;
+            if (line.StartsWith("[") && line.EndsWith("]"))
             {
                 section = line[1..^1].Trim();
                 continue;
@@ -198,9 +198,9 @@ public static class LegacyV0141Migrator
                     var bytes = DecodePrivateProfileStruct(val);
                     if (bytes is { Length: 20 })
                     {
-                        settings.Tint = Math.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(0, 4)), 0, 3);
-                        settings.Size = Math.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4, 4)), 0, 2);
-                        settings.Speed = Math.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(8, 4)), 0, 2);
+                        settings.Tint = Compat.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(0, 4)), 0, 3);
+                        settings.Size = Compat.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4, 4)), 0, 2);
+                        settings.Speed = Compat.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(8, 4)), 0, 2);
                         settings.AnchorX = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(12, 4));
                         settings.AnchorY = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(16, 4));
                     }
@@ -218,9 +218,9 @@ public static class LegacyV0141Migrator
                     settings.DisabledOfferMask = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(12, 4));
                     settings.OfferWeights =
                     [
-                        Math.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(16, 4)), -2, 2),
-                        Math.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(20, 4)), -2, 2),
-                        Math.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(24, 4)), -2, 2)
+                        Compat.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(16, 4)), -2, 2),
+                        Compat.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(20, 4)), -2, 2),
+                        Compat.Clamp(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(24, 4)), -2, 2)
                     ];
                 }
             }
@@ -438,7 +438,7 @@ public static class LegacyV0141Migrator
         int len = 0;
         while (len + 1 < bytes.Length && (bytes[len] != 0 || bytes[len + 1] != 0))
             len += 2;
-        return len == 0 ? "" : Encoding.Unicode.GetString(bytes.Slice(0, len));
+        return len == 0 ? "" : Encoding.Unicode.GetString(bytes.Slice(0, len).ToArray());
     }
 
     private static void WriteUtf16Z(Span<byte> dest, string value)
@@ -446,7 +446,8 @@ public static class LegacyV0141Migrator
         dest.Clear();
         if (string.IsNullOrEmpty(value)) return;
         int maxChars = (dest.Length / 2) - 1;
-        ReadOnlySpan<char> slice = value.Length > maxChars ? value.AsSpan(0, maxChars) : value.AsSpan();
-        Encoding.Unicode.GetBytes(slice, dest);
+        string slice = value.Length > maxChars ? value.Substring(0, maxChars) : value;
+        byte[] encoded = Encoding.Unicode.GetBytes(slice);
+        encoded.AsSpan(0, Math.Min(encoded.Length, dest.Length - 2)).CopyTo(dest);
     }
 }

@@ -37,9 +37,9 @@ Helix 日常只有三种纯粹的形态：
 
 ## 下载与使用（Windows 10 / 11 x64）
 
-1. 前往本仓库右侧的 **[Releases](https://github.com/xtian219080-dot/Helix/releases)** 下载 `Helix-v0.15-win-x64.zip`。
+1. 前往本仓库右侧的 **[Releases](https://github.com/xtian219080-dot/Helix/releases)** 下载 **`Helix-v0.15-win-x64-zero-install.zip`**（**仅约 1 MB，免装 .NET 8**，直接复用 Windows 10/11 系统自带的 .NET Framework 4.8 与 Edge WebView2）。
 2. 如电脑上正在运行旧版 `HelixStrand0141.exe`，请先从系统托盘退出旧版。
-3. 解压压缩包，双击 **`Helix.exe`** 即可直接使用（自包含打包，无需手动安装 .NET 运行时）。
+3. 解压压缩包，双击 **`Helix.exe`** 即可直接使用！
 
 ### 常用快捷键
 - `Alt + Shift + H`：全局唤醒 / 收起 Helix

@@ -965,7 +965,7 @@ public sealed class HelixAppController : IDisposable
         if (fg == IntPtr.Zero) return;
 
         Win32Interop.GetWindowThreadProcessId(fg, out uint pid);
-        if (pid == (uint)Environment.ProcessId) return; // NEVER overwrite pre-wake context with Helix itself!
+        if (pid == (uint)Process.GetCurrentProcess().Id) return; // NEVER overwrite pre-wake context with Helix itself!
 
         bool isFull = Win32Interop.IsWindowFullscreen(fg);
         if (State.Config.FullscreenHide && !_isGateExpanded)

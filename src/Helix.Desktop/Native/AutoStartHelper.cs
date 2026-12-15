@@ -25,7 +25,7 @@ internal static class AutoStartHelper
                 ?? Registry.CurrentUser.CreateSubKey(RunKey);
             if (enable)
             {
-                string? exe = Environment.ProcessPath;
+                string? exe = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
                 if (string.IsNullOrWhiteSpace(exe)) return false;
                 key.SetValue(ValueName, $"\"{exe}\"");
             }

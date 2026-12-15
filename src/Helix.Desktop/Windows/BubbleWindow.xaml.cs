@@ -79,9 +79,9 @@ public partial class BubbleWindow : Window
         {
             bool gateOnRight = gate.Left + gate.Width / 2.0 > work.Left + work.Width / 2.0;
             Left = gateOnRight
-                ? Math.Clamp(gate.Left - Width - 14, work.Left + 12, work.Right - Width - 12)
-                : Math.Clamp(gate.Left + gate.Width + 14, work.Left + 12, work.Right - Width - 12);
-            Top = Math.Clamp(gate.Top + 10, work.Top + 12, work.Bottom - Height - 12);
+                ? Helix.Core.Compat.Clamp(gate.Left - Width - 14, work.Left + 12, work.Right - Width - 12)
+                : Helix.Core.Compat.Clamp(gate.Left + gate.Width + 14, work.Left + 12, work.Right - Width - 12);
+            Top = Helix.Core.Compat.Clamp(gate.Top + 10, work.Top + 12, work.Bottom - Height - 12);
         }
         else
         {

@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -75,13 +76,13 @@ public sealed class NexusChatClient : IDisposable
             }
 
             string? mediaType = resp.Content.Headers.ContentType?.MediaType;
-            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var stream = await resp.Content.ReadAsStreamAsync();
 
-            if (mediaType is not null && mediaType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
+            if (mediaType is not null && mediaType.ContainsIgnoreCase("application/json"))
             {
                 // Non-streaming JSON fallback
                 using var reader = new StreamReader(stream, Encoding.UTF8);
-                string body = await reader.ReadToEndAsync(ct);
+                string body = await reader.ReadToEndAsync();
                 string? content = ExtractNonStreamContent(body);
                 if (!string.IsNullOrEmpty(content))
                 {
@@ -94,13 +95,13 @@ public sealed class NexusChatClient : IDisposable
 
             using var sseReader = new StreamReader(stream, Encoding.UTF8);
             string? line;
-            while ((line = await sseReader.ReadLineAsync(ct)) is not null)
+            while ((line = await sseReader.ReadLineAsync()) is not null)
             {
                 ct.ThrowIfCancellationRequested();
-                if (line.Length == 0 || line.StartsWith(':')) continue;
+                if (line.Length == 0 || line.StartsWith(":")) continue;
 
                 // Handle servers that return raw JSON without SSE "data:" prefix
-                if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && line.TrimStart().StartsWith('{'))
+                if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && line.TrimStart().StartsWith("{"))
                 {
                     string? full = ExtractNonStreamContent(line);
                     if (!string.IsNullOrEmpty(full))
@@ -241,7 +242,7 @@ public sealed class NexusChatClient : IDisposable
             }
 
             // Include recent 12 turns for rich continuity while staying compact
-            foreach (var m in history.TakeLast(12))
+            foreach (var m in history.TakeLastCompat(12))
             {
                 if (string.IsNullOrWhiteSpace(m.Content)) continue;
                 w.WriteStartObject();
@@ -340,7 +341,7 @@ public sealed class NexusChatClient : IDisposable
     {
         int code = (int)resp.StatusCode;
         string raw = "";
-        try { raw = await resp.Content.ReadAsStringAsync(ct); } catch { }
+        try { raw = await resp.Content.ReadAsStringAsync(); } catch { }
         string prefix = code switch
         {
             401 or 403 => "认证失败（401/403），请检查 API 密钥和模型权限。",

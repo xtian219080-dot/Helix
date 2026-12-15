@@ -78,6 +78,7 @@ public sealed class HelixStore
 
         string tempPath = _statePath + ".tmp";
         File.WriteAllBytes(tempPath, output);
-        File.Move(tempPath, _statePath, overwrite: true);
+        if (File.Exists(_statePath)) File.Delete(_statePath);
+        File.Move(tempPath, _statePath);
     }
 }

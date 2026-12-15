@@ -39,10 +39,10 @@ public partial class GateWindow : Window
 
         var work = SystemParameters.WorkArea;
         _anchorCenterX = controller.State.Config.AnchorX > 0
-            ? Math.Clamp(controller.State.Config.AnchorX, work.Left + 44, work.Right - 44)
+            ? Helix.Core.Compat.Clamp(controller.State.Config.AnchorX, work.Left + 44, work.Right - 44)
             : work.Right - 46;
         _anchorCenterY = controller.State.Config.AnchorY > 0
-            ? Math.Clamp(controller.State.Config.AnchorY, work.Top + 96, work.Bottom - 96)
+            ? Helix.Core.Compat.Clamp(controller.State.Config.AnchorY, work.Top + 96, work.Bottom - 96)
             : work.Top + work.Height / 2.0;
 
         Left = _anchorCenterX - Width / 2.0;
@@ -321,13 +321,13 @@ public partial class GateWindow : Window
         else if (mode == "input")
         {
             targetW = 468;
-            targetH = Math.Clamp(requestedHeight, 76, 320);
+            targetH = Helix.Core.Compat.Clamp(requestedHeight, 76, 320);
             radiusDip = targetH <= 84 ? 38 : 26;
         }
         else // chat
         {
             targetW = 468;
-            targetH = Math.Clamp(requestedHeight, 260, Math.Min(640, work.Height - 48));
+            targetH = Helix.Core.Compat.Clamp(requestedHeight, 260, Math.Min(640, work.Height - 48));
             radiusDip = 26;
         }
 
@@ -336,19 +336,19 @@ public partial class GateWindow : Window
 
         if (mode == "idle")
         {
-            newLeft = Math.Clamp(_anchorCenterX - targetW / 2.0, work.Left + 8, work.Right - targetW - 8);
-            newTop = Math.Clamp(_anchorCenterY - targetH / 2.0, work.Top + 8, work.Bottom - targetH - 8);
+            newLeft = Helix.Core.Compat.Clamp(_anchorCenterX - targetW / 2.0, work.Left + 8, work.Right - targetW - 8);
+            newTop = Helix.Core.Compat.Clamp(_anchorCenterY - targetH / 2.0, work.Top + 8, work.Bottom - targetH - 8);
         }
         else
         {
             // Expand smoothly toward the screen center horizontally, and grow UPWARD keeping bottom input bar anchored!
             bool anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
             newLeft = anchorOnRight
-                ? Math.Clamp(_anchorCenterX + 34 - targetW, work.Left + 12, work.Right - targetW - 12)
-                : Math.Clamp(_anchorCenterX - 34, work.Left + 12, work.Right - targetW - 12);
+                ? Helix.Core.Compat.Clamp(_anchorCenterX + 34 - targetW, work.Left + 12, work.Right - targetW - 12)
+                : Helix.Core.Compat.Clamp(_anchorCenterX - 34, work.Left + 12, work.Right - targetW - 12);
 
-            double barBottomY = Math.Clamp(_anchorCenterY + 38, work.Top + 120, work.Bottom - 16);
-            newTop = Math.Clamp(barBottomY - targetH, work.Top + 12, work.Bottom - targetH - 12);
+            double barBottomY = Helix.Core.Compat.Clamp(_anchorCenterY + 38, work.Top + 120, work.Bottom - 16);
+            newTop = Helix.Core.Compat.Clamp(barBottomY - targetH, work.Top + 12, work.Bottom - targetH - 12);
         }
 
         Width = targetW;

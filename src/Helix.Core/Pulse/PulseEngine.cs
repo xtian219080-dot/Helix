@@ -259,7 +259,7 @@ public sealed class PulseEngine
         switch (choice)
         {
             case "accept":
-                config.OfferWeights[kindIndex] = Math.Clamp(config.OfferWeights[kindIndex] + 1, -2, 2);
+                config.OfferWeights[kindIndex] = Compat.Clamp(config.OfferWeights[kindIndex] + 1, -2, 2);
                 _cooldownTicks[kindIndex] = 2250;
                 ResetCounterFor(kindIndex);
                 break;
@@ -267,7 +267,7 @@ public sealed class PulseEngine
                 _cooldownTicks[kindIndex] = 750; // ~10 min
                 break;
             case "decline":
-                config.OfferWeights[kindIndex] = Math.Clamp(config.OfferWeights[kindIndex] - 1, -2, 2);
+                config.OfferWeights[kindIndex] = Compat.Clamp(config.OfferWeights[kindIndex] - 1, -2, 2);
                 _cooldownTicks[kindIndex] = 4500;
                 ResetCounterFor(kindIndex);
                 break;
@@ -288,7 +288,7 @@ public sealed class PulseEngine
         config.DisabledOfferMask = 0;
         config.OfferWeights = [0, 0, 0];
         _quietTicks = 0;
-        Array.Clear(_cooldownTicks);
+        Array.Clear(_cooldownTicks, 0, _cooldownTicks.Length);
     }
 
     public static ProactiveOffer CreatePreviewOffer() => new()
@@ -323,6 +323,6 @@ public sealed class PulseEngine
     {
         if (string.IsNullOrWhiteSpace(title)) return false;
         string[] cues = [".pdf", ".docx", "教材", "讲义", "论文", "PubMed", "NotebookLM", "医学", "解剖", "生理"];
-        return cues.Any(c => title.Contains(c, StringComparison.OrdinalIgnoreCase));
+        return cues.Any(c => title.ContainsIgnoreCase(c));
     }
 }
