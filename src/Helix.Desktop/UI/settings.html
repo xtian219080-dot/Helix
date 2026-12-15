@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Helix 设置中心</title>
+  <link rel="stylesheet" href="common.css" />
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <div class="settings-shell">
+    <div id="titlebar" class="titlebar">
+      <div class="brand-group">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M7 2c0 5.5 10 5.5 10 10S7 16.5 7 22" stroke="#75f3db" stroke-width="2.3" stroke-linecap="round"/>
+          <path d="M17 2c0 5.5-10 5.5-10 10s10 4.5 10 10" stroke="#bca2ff" stroke-width="2.3" stroke-linecap="round"/>
+        </svg>
+        <span class="brand-title">Helix 设置中心</span>
+        <span class="version-pill">v0.15</span>
+      </div>
+      <div class="win-controls">
+        <button id="btnMin" class="win-btn" title="最小化">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button id="btnClose" class="win-btn close" title="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="settings-body">
+      <nav id="sidebar" class="sidebar"></nav>
+      <main id="contentPane" class="content-pane"></main>
+    </div>
+  </div>
+
+  <div id="toast" class="helix-toast"></div>
+  <script src="markdown.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

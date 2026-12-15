@@ -1,0 +1,22 @@
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+dist/
+publish/
+
+# Legacy binary outputs
+*.exe
+*.dll
+*.pdb
+*.zip
+
+# Local user data / secrets
+*.v09
+*.v09.ini
+*.tmp
+.DS_Store
+Thumbs.db

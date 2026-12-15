@@ -1,0 +1,17 @@
+<Window x:Class="Helix.Desktop.Windows.BubbleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Helix 主动询问"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Background="#131a29"
+        Width="372"
+        Height="164">
+    <Grid>
+        <wv2:WebView2 x:Name="WebView" DefaultBackgroundColor="Transparent" />
+    </Grid>
+</Window>

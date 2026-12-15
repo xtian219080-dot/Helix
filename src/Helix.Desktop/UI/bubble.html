@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Helix 主动询问</title>
+  <link rel="stylesheet" href="common.css" />
+  <style>
+    .bubble-card {
+      width: 100%;
+      height: 100%;
+      border-radius: 22px;
+      background: linear-gradient(155deg, rgba(28, 41, 64, 0.96), rgba(15, 22, 36, 0.98));
+      border: 1px solid rgba(117, 243, 219, 0.25);
+      padding: 13px 16px 12px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+    .bubble-card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 20px; right: 20px; height: 2.2px;
+      background: linear-gradient(90deg, transparent, #75f3db, #bca2ff, transparent);
+    }
+    .b-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+    .b-brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: #dcf7f1;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+    }
+    .b-links {
+      display: flex;
+      gap: 10px;
+    }
+    .b-link {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .b-link:hover { color: #ffffff; }
+    .b-title {
+      font-size: 13.8px;
+      font-weight: 600;
+      color: #f3f7ff;
+      line-height: 1.4;
+      margin-top: 6px;
+    }
+    .b-detail {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 3px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .b-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .b-btn {
+      flex: 1;
+      padding: 6px 8px;
+      border-radius: 12px;
+      border: 1px solid rgba(186, 218, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e6f0ff;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .b-btn:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+    .b-btn.primary {
+      background: linear-gradient(135deg, #82f3de, #b4a7ff);
+      color: #101d32;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .b-progress {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 4px;
+      height: 2px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .b-progress-bar {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #75f3db, #bca2ff);
+      transform-origin: left center;
+      transition: transform 0.1s linear;
+    }
+  </style>
+</head>
+<body>
+  <div id="card" class="bubble-card">
+    <div>
+      <div class="b-top">
+        <div class="b-brand">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M7 2c0 5.5 10 5.5 10 10S7 16.5 7 22" stroke="#75f3db" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M17 2c0 5.5-10 5.5-10 10s10 4.5 10 10" stroke="#bca2ff" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          <span>HELIX</span>
+        </div>
+        <div class="b-links">
+          <button id="btnReply" class="b-link">自由回复</button>
+          <button id="btnWhy" class="b-link">为什么问？</button>
+        </div>
+      </div>
+      <div id="bTitle" class="b-title">你刚才一直在查医学资料，需要我帮你梳理重点吗？</div>
+      <div id="bDetail" class="b-detail">悬停可暂停倒计时 · 点击直接展开连续对话</div>
+    </div>
+
+    <div class="b-actions">
+      <button id="btnAccept" class="b-btn primary">展开聊聊</button>
+      <button id="btnLater" class="b-btn">稍后</button>
+      <button id="btnDecline" class="b-btn">不用了</button>
+    </div>
+
+    <div class="b-progress"><div id="bar" class="b-progress-bar"></div></div>
+  </div>
+
+  <script>
+    (() => {
+      const isNative = Boolean(window.chrome && window.chrome.webview);
+      const card = document.getElementById("card");
+      const bTitle = document.getElementById("bTitle");
+      const bDetail = document.getElementById("bDetail");
+      const btnWhy = document.getElementById("btnWhy");
+      const btnAccept = document.getElementById("btnAccept");
+      const btnLater = document.getElementById("btnLater");
+      const btnDecline = document.getElementById("btnDecline");
+      const btnReply = document.getElementById("btnReply");
+      const bar = document.getElementById("bar");
+
+      let offer = {
+        kindIndex: 0,
+        title: "你刚才一直在查医学资料，需要我帮你梳理重点吗？",
+        detail: "悬停可暂停倒计时 · 点击直接展开连续对话",
+        reason: "这是主动询问的统一视觉预览，不会读取本机记录或改动偏好。",
+        primaryAction: "展开聊聊",
+        secondaryAction: "稍后",
+        isPreview: true,
+        triggerAppPath: "",
+        targetAppPath: ""
+      };
+      let showReason = false;
+      let hovered = false;
+      let remainingMs = 8500;
+      const totalMs = 8500;
+
+      function render() {
+        bTitle.textContent = showReason ? "询问依据" : offer.title;
+        bDetail.textContent = showReason ? offer.reason : offer.detail;
+        btnWhy.textContent = showReason ? "返回建议" : "为什么问？";
+        btnAccept.textContent = offer.primaryAction || "好的";
+        btnLater.textContent = offer.secondaryAction || "稍后";
+        btnDecline.textContent = showReason ? "不再问此类" : "不用了";
+      }
+
+      function respond(choice) {
+        if (isNative) {
+          window.chrome.webview.postMessage({
+            action: "bubbleResponse",
+            choice,
+            kindIndex: offer.kindIndex,
+            isPreview: Boolean(offer.isPreview),
+            triggerApp: offer.triggerAppPath || "",
+            targetApp: offer.targetAppPath || "",
+            title: offer.title || ""
+          });
+        }
+      }
+
+      card.addEventListener("mouseenter", () => (hovered = true));
+      card.addEventListener("mouseleave", () => (hovered = false));
+      btnWhy.addEventListener("click", () => { showReason = !showReason; remainingMs = totalMs; render(); });
+      btnAccept.addEventListener("click", () => respond("accept"));
+      btnLater.addEventListener("click", () => respond("later"));
+      btnDecline.addEventListener("click", () => respond(showReason ? "never" : "decline"));
+      btnReply.addEventListener("click", () => respond("reply"));
+
+      if (isNative) {
+        window.chrome.webview.addEventListener("message", (ev) => {
+          if (ev.data && ev.data.type === "offer") {
+            offer = ev.data.offer;
+            showReason = false;
+            remainingMs = totalMs;
+            render();
+          }
+        });
+      }
+
+      setInterval(() => {
+        if (hovered) return;
+        remainingMs -= 100;
+        bar.style.transform = `scaleX(${Math.max(0, remainingMs / totalMs)})`;
+        if (remainingMs <= 0) {
+          remainingMs = totalMs;
+          if (isNative) respond("ignore");
+        }
+      }, 100);
+
+      render();
+    })();
+  </script>
+</body>
+</html>

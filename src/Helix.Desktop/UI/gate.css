@@ -1,0 +1,565 @@
+.gate-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: linear-gradient(155deg, var(--bg-glass-top), var(--bg-glass-bottom));
+  border-radius: 26px;
+  overflow: hidden;
+  border: 1px solid rgba(190, 220, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gate-root.mode-idle {
+  border-radius: 34px;
+  cursor: pointer;
+}
+
+.gate-root.mode-input-compact {
+  border-radius: 38px;
+}
+
+/* Full-bleed DNA Strand Canvas overlay:
+   - In idle: upright rotating double helix
+   - In input: braided left anchor + top Digital Strand (mint-cyan) + bottom Human Strand (lavender)
+   - In chat: top Digital Strand lifts smoothly to top edge of chat, bottom Human Strand stays beneath input! */
+#helixCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Idle clickable / draggable overlay */
+.idle-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 10px;
+  cursor: pointer;
+}
+.gate-root:not(.mode-idle) .idle-overlay {
+  display: none;
+}
+
+/* Subtle floating top-right utility icons in Chat mode (appear cleanly on hover) */
+.chat-corner-tools {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 10;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.38;
+  transition: opacity 0.2s ease;
+}
+.gate-root.mode-chat .chat-corner-tools {
+  display: flex;
+}
+.gate-root.mode-chat:hover .chat-corner-tools,
+.chat-corner-tools:hover {
+  opacity: 1;
+}
+
+.mini-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.mini-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+/* Unified Chat Area — shares the exact same glass surface, ZERO black rectangle */
+.chat-stream {
+  position: relative;
+  z-index: 4;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 42px 18px 10px 18px;
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+}
+.gate-root.mode-chat .chat-stream {
+  display: flex;
+}
+
+.chat-empty {
+  margin: auto;
+  text-align: center;
+  color: var(--text-secondary);
+  padding: 24px 16px;
+}
+.chat-empty-title {
+  font-size: 14.5px;
+  color: #e4eeff;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+.chat-empty-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* WeChat-style Left / Right Adaptive Message Bubbles */
+.msg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  max-width: 100%;
+  animation: bubbleRise 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes bubbleRise {
+  from { opacity: 0; transform: translateY(7px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.msg-row.user {
+  justify-content: flex-end;
+}
+.msg-row.assistant {
+  justify-content: flex-start;
+}
+
+.helix-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-top: 2px;
+  background: radial-gradient(circle at 35% 30%, rgba(117, 243, 219, 0.24), rgba(188, 162, 255, 0.16) 65%, rgba(20, 29, 46, 0.9));
+  border: 1px solid rgba(117, 243, 219, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.msg-col {
+  display: flex;
+  flex-direction: column;
+  max-width: 82%;
+  min-width: 0;
+}
+.msg-row.user .msg-col {
+  align-items: flex-end;
+}
+.msg-row.assistant .msg-col {
+  align-items: flex-start;
+  max-width: 85%;
+}
+
+.bubble {
+  padding: 9px 13px;
+  font-size: 13.5px;
+  line-height: 1.56;
+  position: relative;
+  word-wrap: break-word;
+  backdrop-filter: blur(12px);
+}
+
+.msg-row.user .bubble {
+  background: var(--bubble-user);
+  border: 1px solid var(--bubble-user-border);
+  color: #f5f7ff;
+  border-radius: 17px 17px 5px 17px;
+  user-select: text;
+}
+
+.msg-row.assistant .bubble {
+  background: var(--bubble-helix);
+  border: 1px solid var(--bubble-helix-border);
+  color: var(--text-primary);
+  border-radius: 17px 17px 17px 5px;
+}
+
+.bubble-quote {
+  font-size: 11.5px;
+  color: #cfd9f2;
+  background: rgba(0, 0, 0, 0.18);
+  border-left: 2px solid var(--human);
+  padding: 3px 8px;
+  border-radius: 0 6px 6px 0;
+  margin-bottom: 6px;
+}
+
+.bubble-atts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.bubble-att-chip {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: rgba(15, 22, 36, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #dce8ff;
+}
+.bubble-att-img {
+  max-width: 180px;
+  max-height: 110px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: block;
+}
+
+.msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  min-height: 18px;
+}
+.msg-badge {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.msg-row:hover .msg-actions {
+  opacity: 1;
+}
+.msg-act-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.msg-act-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.stream-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 13px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  border-radius: 2px;
+  background: var(--digital);
+  animation: pulseCursor 0.85s ease-in-out infinite;
+}
+@keyframes pulseCursor {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 0.2; }
+}
+
+.interrupted-tag {
+  display: inline-block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: #f6c97a;
+}
+
+/* Inline Glass Drawer (replaces ugly Win32 MessageBoxW popups!) */
+.inline-drawer {
+  position: relative;
+  z-index: 6;
+  margin: 0 14px 8px 14px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(23, 33, 52, 0.92);
+  border: 1px solid rgba(117, 243, 219, 0.24);
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  animation: bubbleRise 0.18s ease;
+}
+.inline-drawer.open {
+  display: flex;
+}
+.inline-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #e4f0ff;
+}
+.inline-drawer-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pill-action {
+  border: 1px solid rgba(186, 218, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e6f0ff;
+  border-radius: 12px;
+  padding: 5px 11px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.pill-action:hover {
+  background: rgba(117, 243, 219, 0.14);
+  border-color: rgba(117, 243, 219, 0.45);
+  color: #ffffff;
+}
+.pill-action.primary {
+  background: linear-gradient(135deg, rgba(117, 243, 219, 0.85), rgba(164, 178, 255, 0.88));
+  color: #101a2d;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+/* "+" Everything is Input Popover */
+.plus-popover {
+  position: relative;
+  z-index: 7;
+  margin: 0 14px 6px 14px;
+  padding: 10px;
+  border-radius: 18px;
+  background: rgba(20, 29, 46, 0.95);
+  border: 1px solid rgba(186, 218, 255, 0.16);
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  animation: bubbleRise 0.16s ease;
+}
+.plus-popover.open {
+  display: flex;
+}
+.plus-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.plus-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.035);
+  color: #dce7fa;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.plus-tile:hover {
+  background: rgba(117, 243, 219, 0.12);
+  border-color: rgba(117, 243, 219, 0.3);
+  color: #fff;
+}
+.plus-url-row {
+  display: none;
+  gap: 6px;
+}
+.plus-url-row.open {
+  display: flex;
+}
+.plus-url-input {
+  flex: 1;
+  background: rgba(10, 15, 26, 0.7);
+  border: 1px solid rgba(186, 218, 255, 0.18);
+  border-radius: 10px;
+  padding: 5px 10px;
+  color: #fff;
+  font-size: 12px;
+  outline: none;
+}
+
+/* Quote & Attachment Chips Strip above Input */
+.composer-extras {
+  position: relative;
+  z-index: 5;
+  padding: 0 16px 4px 16px;
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+}
+.composer-extras.has-items {
+  display: flex;
+}
+.quote-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #cbd8f3;
+  background: rgba(188, 162, 255, 0.1);
+  border-left: 2px solid var(--human);
+  padding: 4px 9px;
+  border-radius: 0 8px 8px 0;
+}
+.chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  background: rgba(117, 243, 219, 0.11);
+  border: 1px solid rgba(117, 243, 219, 0.25);
+  color: #e2faf4;
+  max-width: 195px;
+}
+.att-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.att-chip button {
+  border: none;
+  background: transparent;
+  color: #9bb4cc;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+}
+.att-chip button:hover {
+  color: #fff;
+}
+
+/* Bottom Input Bar (shared seamlessly by Input mode & Chat mode) */
+.input-bar {
+  position: relative;
+  z-index: 6;
+  min-height: 76px;
+  padding: 10px 12px 10px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gate-root.mode-idle .input-bar,
+.gate-root.mode-idle .composer-extras,
+.gate-root.mode-idle .plus-popover,
+.gate-root.mode-idle .inline-drawer {
+  display: none !important;
+}
+.gate-root.mode-chat .input-bar {
+  border-top: 1px solid rgba(186, 218, 255, 0.08);
+}
+
+/* Left DNA Collapse / Drag Anchor */
+.dna-anchor {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  position: relative;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dna-collapse-hint {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(16, 24, 39, 0.86);
+  border: 1px solid rgba(117, 243, 219, 0.42);
+  color: #e6fffb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.84);
+  transition: all 0.16s ease;
+}
+.dna-anchor:hover .dna-collapse-hint {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Clean Borderless Input */
+.prompt-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  resize: none;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 14.5px;
+  line-height: 1.45;
+  max-height: 82px;
+  padding: 4px 2px;
+  user-select: text;
+}
+.prompt-input::placeholder {
+  color: #7d92b0;
+}
+
+/* 3 Redefined Linear Icon Buttons: +, ..., ↑ */
+.bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.bar-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: #b7c8e0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.bar-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+.bar-btn.active {
+  background: rgba(117, 243, 219, 0.16);
+  color: var(--digital);
+}
+.bar-btn.send-btn {
+  width: 38px;
+  height: 38px;
+  margin-left: 2px;
+  background: linear-gradient(135deg, #86f2df, #b4a7ff);
+  color: #101b30;
+  box-shadow: 0 2px 12px rgba(117, 243, 219, 0.25);
+}
+.bar-btn.send-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.bar-btn.send-btn.streaming {
+  background: linear-gradient(135deg, #ff8f9c, #bca2ff);
+}

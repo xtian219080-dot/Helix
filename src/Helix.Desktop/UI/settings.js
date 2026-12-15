@@ -1,0 +1,654 @@
+(() => {
+  const isNative = Boolean(window.chrome && window.chrome.webview);
+  const sidebar = document.getElementById("sidebar");
+  const contentPane = document.getElementById("contentPane");
+  const toastEl = document.getElementById("toast");
+
+  const NAV_ITEMS = [
+    { id: "general", label: "常规", icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>' },
+    { id: "appearance", label: "外观", icon: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>' },
+    { id: "intelligence", label: "智能", icon: '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>' },
+    { id: "perception", label: "感知", icon: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>' },
+    { id: "memory", label: "记忆", icon: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/>' },
+    { id: "resources", label: "资源", icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
+    { id: "automation", label: "自动化", icon: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>' },
+    { id: "privacy", label: "隐私", icon: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' },
+    { id: "about", label: "关于", icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>' }
+  ];
+
+  let activeTab = "general";
+  let resFilter = "";
+  let memFilter = "";
+  let apiTestState = null;
+  let toastTimer = null;
+
+  let state = {
+    version: "0.15.0",
+    config: {
+      autoStart: false,
+      wakeHotkey: "Alt+Shift+H",
+      selectionHotkey: "Alt+Shift+S",
+      quickMaterialHotkey: "Alt+Shift+Q",
+      fullscreenHide: true,
+      clickOutsideCollapse: true,
+      glassPreset: "soft",
+      tintPreset: 0,
+      helixSize: 1,
+      helixSpeed: 1,
+      animationsEnabled: true,
+      endpoint: "https://api.openai.com/v1/chat/completions",
+      model: "gpt-4o-mini",
+      rememberKey: true,
+      customGuidance: "",
+      autoContextEnabled: true,
+      pulseEnabled: true,
+      windowTitleEnabled: true,
+      focusProtection: true,
+      focusPauseMs: 2500,
+      aiProactiveEnabled: false,
+      offerWeights: [0, 0, 0],
+      disabledOfferMask: 0,
+      excludedApps: ["TextInputHost.exe", "SearchHost.exe"],
+      keepMemory: true,
+      shareActivityWithAi: true,
+      shareResourcesWithAi: true,
+      directOpenLowRisk: true,
+      autoDiscoverAppsOnStart: true
+    },
+    hasApiKey: false,
+    apiKeyMask: "",
+    apiPresets: [
+      { name: "OpenAI", endpoint: "https://api.openai.com/v1/chat/completions", suggestedModel: "gpt-4o-mini" },
+      { name: "DeepSeek", endpoint: "https://api.deepseek.com/chat/completions", suggestedModel: "deepseek-chat" },
+      { name: "Gemini (OpenAI 兼容)", endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", suggestedModel: "gemini-2.5-flash" },
+      { name: "MiniMax", endpoint: "https://api.minimaxi.com/v1/chat/completions", suggestedModel: "MiniMax-M1" },
+      { name: "本地 Ollama", endpoint: "http://127.0.0.1:11434/v1/chat/completions", suggestedModel: "qwen2.5:7b" }
+    ],
+    resources: [
+      { id: "r1", title: "NotebookLM", path: "https://notebooklm.google.com/", kind: "web", usageNote: "医学教材整理", shareWithAi: true, tags: ["医学学习"], aliases: [] },
+      { id: "r2", title: "PubMed", path: "https://pubmed.ncbi.nlm.nih.gov/", kind: "web", usageNote: "医学文献检索", shareWithAi: true, tags: ["医学学习"], aliases: [] },
+      { id: "r3", title: "QQ", path: "C:\\Program Files\\Tencent\\QQNT\\QQ.exe", kind: "app", usageNote: "即时通讯", shareWithAi: true, tags: [], aliases: ["qq"] }
+    ],
+    messages: [],
+    memoryNotes: [
+      { id: "n1", category: "preference", content: "临床医学大一学生，喜欢先看整体框架再做费曼复述", source: "user" }
+    ],
+    pairRules: [],
+    sceneRules: [
+      { id: "s1", name: "医学学习", triggers: ["学习", "医学", "看书"], resourceIds: ["r1", "r2"] }
+    ],
+    migration: null,
+    pulseSnapshot: null,
+    dataDir: "%LOCALAPPDATA%\\Helix\\v015"
+  };
+
+  function send(payload) {
+    if (isNative) window.chrome.webview.postMessage(payload);
+    else handleDemoAction(payload);
+  }
+
+  function showToast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2500);
+  }
+
+  function esc(s) {
+    return HelixMarkdown.escapeHtml(s ?? "");
+  }
+
+  function updateConfigPatch(patch) {
+    state.config = { ...state.config, ...patch };
+    send({ action: "updateConfig", config: state.config });
+    renderContent();
+  }
+
+  function renderSidebar() {
+    sidebar.innerHTML = NAV_ITEMS.map((item) =>
+      `<button class="nav-item ${activeTab === item.id ? "active" : ""}" data-tab="${item.id}">` +
+      `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${item.icon}</svg>` +
+      `<span>${item.label}</span></button>`
+    ).join("");
+  }
+
+  function renderSwitch(id, checked) {
+    return `<label class="switch"><input type="checkbox" data-cfg-toggle="${id}" ${checked ? "checked" : ""} /><span class="slider"></span></label>`;
+  }
+
+  function renderContent() {
+    const c = state.config;
+    if (activeTab === "general") {
+      contentPane.innerHTML = `
+        <div class="section-header">
+          <h2>常规</h2>
+          <p>控制 Helix 的启动、快捷键与桌面驻留方式</p>
+        </div>
+        <div class="card">
+          <div class="setting-row">
+            <div><div class="row-label">开机自动启动</div><div class="row-desc">登录 Windows 后静默驻留为竖直双螺旋</div></div>
+            ${renderSwitch("autoStart", c.autoStart)}
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">全屏应用自动隐藏</div><div class="row-desc">全屏看课、演示或游戏时自动退隐，不遮挡视野</div></div>
+            ${renderSwitch("fullscreenHide", c.fullscreenHide)}
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">点击外部自动收起</div><div class="row-desc">焦点离开 Helix 时自动保留草稿并收回双螺旋</div></div>
+            ${renderSwitch("clickOutsideCollapse", c.clickOutsideCollapse)}
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">全局快捷键</div>
+          <div class="setting-row">
+            <div><div class="row-label">唤醒 / 收起 Helix</div><div class="row-desc">随时呼出双螺旋输入栏与连续对话</div></div>
+            <span class="kbd">${esc(c.wakeHotkey)}</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">选文提问</div><div class="row-desc">选中任意应用里的文字后一键附入 Helix 输入栏</div></div>
+            <span class="kbd">${esc(c.selectionHotkey)}</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">快速材料入口</div><div class="row-desc">直接唤醒输入栏准备处理文字或截图</div></div>
+            <span class="kbd">${esc(c.quickMaterialHotkey)}</span>
+          </div>
+        </div>`;
+    } else if (activeTab === "appearance") {
+      contentPane.innerHTML = `
+        <div class="section-header">
+          <h2>外观</h2>
+          <p>调整双螺旋材质、动态节奏与深色磨砂玻璃质感</p>
+        </div>
+        <div class="card">
+          <div class="setting-row">
+            <div><div class="row-label">玻璃通透度</div><div class="row-desc">统一应用于双螺旋输入栏、对话面板与设置中心</div></div>
+            <div class="seg-group">
+              ${[["soft", "柔透"], ["light", "轻透"], ["solid", "实色"]].map(([v, l]) =>
+                `<button class="seg-btn ${c.glassPreset === v ? "active" : ""}" data-cfg-set="glassPreset" data-val="${v}">${l}</button>`
+              ).join("")}
+            </div>
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">双螺旋配色</div><div class="row-desc">Digital Strand（上链）与 Human Strand（下链）光谱</div></div>
+            <div class="seg-group">
+              ${[[0, "薄荷·淡紫"], [1, "冰蓝·星紫"], [2, "翡翠·晴空"], [3, "极光·柔粉"]].map(([v, l]) =>
+                `<button class="seg-btn ${c.tintPreset === v ? "active" : ""}" data-cfg-num="tintPreset" data-val="${v}">${l}</button>`
+              ).join("")}
+            </div>
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">待机双螺旋尺寸</div><div class="row-desc">微调桌面边缘双螺旋的视觉存在感</div></div>
+            <div class="seg-group">
+              ${[[0, "纤细"], [1, "标准"], [2, "饱满"]].map(([v, l]) =>
+                `<button class="seg-btn ${c.helixSize === v ? "active" : ""}" data-cfg-num="helixSize" data-val="${v}">${l}</button>`
+              ).join("")}
+            </div>
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">双螺旋旋转节奏</div><div class="row-desc">待机与输出时的光流速度</div></div>
+            <div class="seg-group">
+              ${[[0, "静止"], [1, "柔和"], [2, "灵动"]].map(([v, l]) =>
+                `<button class="seg-btn ${c.helixSpeed === v ? "active" : ""}" data-cfg-num="helixSpeed" data-val="${v}">${l}</button>`
+              ).join("")}
+            </div>
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">流光与展开动效</div><div class="row-desc">关闭后可进一步降低低功耗笔记本的待机开销</div></div>
+            ${renderSwitch("animationsEnabled", c.animationsEnabled)}
+          </div>
+        </div>`;
+    } else if (activeTab === "intelligence") {
+      contentPane.innerHTML = `
+        <div class="section-header">
+          <h2>智能 · Nexus</h2>
+          <p>接入任意 OpenAI 兼容模型，共享统一的 Helix 数字延伸身份与自动上下文</p>
+        </div>
+        <div class="card">
+          <div class="card-title">快速填充常用服务</div>
+          <div class="preset-chips">
+            ${(state.apiPresets || []).map((p, idx) =>
+              `<button class="preset-chip" data-preset="${idx}">${esc(p.name)}</button>`
+            ).join("")}
+          </div>
+          <div class="field">
+            <label>Chat Completions 完整接口地址（HTTPS 或本机地址）</label>
+            <input id="apiEndpoint" class="input" value="${esc(c.endpoint)}" placeholder="https://api.openai.com/v1/chat/completions" />
+          </div>
+          <div class="field">
+            <label>模型 ID</label>
+            <input id="apiModel" class="input" value="${esc(c.model)}" placeholder="例如 gpt-4o-mini / deepseek-chat / gemini-2.5-flash" />
+          </div>
+          <div class="field">
+            <label>API 密钥 ${state.hasApiKey ? `<span style="color:var(--digital)">（已安全保存：${esc(state.apiKeyMask)}）</span>` : ""}</label>
+            <input id="apiKey" class="input" type="password" placeholder="${state.hasApiKey ? "留空则继续使用已保存密钥，输入新密钥将覆盖" : "sk-..."}" />
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">使用 Windows 凭据管理器加密记住密钥</div><div class="row-desc">与 v0.14.1 凭据格式完全兼容，不以明文落盘</div></div>
+            <label class="switch"><input type="checkbox" id="apiRemember" ${c.rememberKey ? "checked" : ""} /><span class="slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">每轮对话自动注入授权上下文</div><div class="row-desc">自动结合唤醒前活动、可用资源与个人记忆，无需固定关键词</div></div>
+            <label class="switch"><input type="checkbox" id="apiAutoCtx" ${c.autoContextEnabled ? "checked" : ""} /><span class="slider"></span></label>
+          </div>
+          <div class="field" style="margin-top:12px;">
+            <label>个人补充偏好（可选，替代旧版固定工作空间人设）</label>
+            <textarea id="apiGuidance" class="textarea" placeholder="例如：我是临床医学大一学生，回答医学概念时先给整体框架再一步步启发我思考">${esc(c.customGuidance)}</textarea>
+          </div>
+          <div class="btn-row">
+            <button id="btnSaveApi" class="btn primary">保存智能配置</button>
+            <button id="btnTestApi" class="btn">测试连接</button>
+          </div>
+          ${apiTestState ? `<div class="status-banner ${apiTestState.ok ? "ok" : "err"}">${esc(apiTestState.message)}</div>` : ""}
+        </div>`;
+    } else if (activeTab === "perception") {
+      const snap = state.pulseSnapshot;
+      const offerNames = ["应用组合建议", "阅读笔记辅助", "连续专注休息提醒"];
+      contentPane.innerHTML = `
+        <div class="section-header">
+          <h2>感知 · Pulse</h2>
+          <p>保留唤醒前的真实活动上下文，在恰当时机轻声提供主动帮助</p>
+        </div>
+        <div class="card">
+          <div class="setting-row">
+            <div><div class="row-label">开启本地环境感知与主动询问</div><div class="row-desc">仅在本机轻量观察前台应用与时长，不记录击键，不截屏</div></div>
+            ${renderSwitch("pulseEnabled", c.pulseEnabled)}
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">允许读取窗口标题</div><div class="row-desc">用于理解当前正在阅读的教材、PDF 或网页主题</div></div>
+            ${renderSwitch("windowTitleEnabled", c.windowTitleEnabled)}
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">专注保护（操作停顿时再询问）</div><div class="row-desc">检测到连续输入或操作时静默等待，不打断心流</div></div>
+            ${renderSwitch("focusProtection", c.focusProtection)}
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">由 AI 自主判断是否值得主动介入</div><div class="row-desc">在候选时机到来时让 Nexus 评估并生成更自然的询问</div></div>
+            ${renderSwitch("aiProactiveEnabled", c.aiProactiveEnabled)}
+          </div>
+          <div class="btn-row" style="margin-top:12px;">
+            <button id="btnPreviewOffer" class="btn primary">预览主动询问气泡</button>
+            <button id="btnResetLearning" class="btn">重置主动询问偏好与冷却</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">最近一次唤醒前采样</div>
+          <div style="font-size:12.5px;color:var(--text-secondary);">
+            ${snap && snap.valid
+              ? `前台应用：<strong style="color:#fff">${esc(snap.appName)}</strong>${snap.windowTitle ? ` · 标题：${esc(snap.windowTitle)}` : ""} · 停留约 ${snap.steadySeconds}s`
+              : "尚无外部应用采样记录（开启感知后切换到其他软件再返回即可看到）。"}
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">各类主动建议频率</div>
+          ${offerNames.map((name, i) => {
+            const disabled = Boolean((c.disabledOfferMask || 0) & (1 << i));
+            const w = (c.offerWeights || [0, 0, 0])[i] || 0;
+            const status = disabled ? "已停用" : w > 0 ? "较积极" : w < 0 ? "较少" : "标准";
+            return `<div class="setting-row">
+              <div><div class="row-label">${name}</div><div class="row-desc">当前自适应策略：${status}</div></div>
+              <button class="btn" data-toggle-offer="${i}">${disabled ? "重新启用" : "停用此类"}</button>
+            </div>`;
+          }).join("")}
+        </div>`;
+    } else if (activeTab === "memory") {
+      const notes = state.memoryNotes || [];
+      const msgs = (state.messages || []).filter((m) => !memFilter || (m.content || "").toLowerCase().includes(memFilter.toLowerCase()));
+      contentPane.innerHTML = `
+        <div class="section-header">
+          <h2>记忆 · Strand</h2>
+          <p>所有对话与偏好统一沉淀为连续记忆，不再被旧版工作空间割裂</p>
+        </div>
+        <div class="card">
+          <div class="card-title">个人偏好与长期目标</div>
+          <div class="btn-row" style="margin-bottom:10px;">
+            <select id="noteCat" class="select" style="width:110px;">
+              <option value="preference">偏好</option>
+              <option value="goal">长期目标</option>
+              <option value="habit">习惯</option>
+              <option value="fact">背景</option>
+            </select>
+            <input id="noteInput" class="input" style="flex:1;" placeholder="添加一条让 Helix 长期记住的理解，例如：我常用 NotebookLM 复习解剖学" />
+            <button id="btnAddNote" class="btn primary">添加</button>
+          </div>
+          ${notes.length === 0
+            ? `<div style="font-size:12.5px;color:var(--text-muted);">还没有手动添加的长期记忆笔记。</div>`
+            : notes.map((n) => `
+              <div class="list-item">
+                <div>
+                  <span class="kind-tag" style="margin-right:6px;">${esc(n.category)}</span>
+                  <span style="font-size:13px;color:#edf3ff;">${esc(n.content)}</span>
+                </div>
+                <button class="btn danger" style="padding:3px 9px;font-size:11.5px;" data-del-note="${esc(n.id)}">删除</button>
+              </div>`).join("")}
+        </div>
+        <div class="card">
+          <div class="card-title">
+            <span>连续对话记录（${(state.messages || []).length} 条）</span>
+            <button id="btnClearAllMsgs" class="btn danger" style="padding:4px 10px;font-size:11.5px;">清空全部对话</button>
+          </div>
+          <input id="memSearch" class="input" style="margin-bottom:10px;" value="${esc(memFilter)}" placeholder="搜索历史对话内容…" />
+          ${msgs.length === 0
+            ? `<div style="font-size:12.5px;color:var(--text-muted);">暂无匹配的对话记录。</div>`
+            : msgs.slice(-24).reverse().map((m) => `
+              <div class="list-item">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:11.5px;color:${m.role === "user" ? "var(--human)" : "var(--digital)"};margin-bottom:3px;">
+                    ${m.role === "user" ? "你" : "Helix"}${m.contextBadge ? ` · ${esc(m.contextBadge)}` : ""}
+                  </div>
+                  <div style="font-size:12.5px;color:#dbe6f8;word-break:break-word;">${esc((m.content || "").slice(0, 180))}${(m.content || "").length > 180 ? "…" : ""}</div>
+                </div>
+                <button class="btn" style="padding:3px 8px;font-size:11px;" data-del-msg="${esc(m.id)}">移除</button>
+              </div>`).join("")}
+        </div>`;
+    } else if (activeTab === "resources") {
+      const filtered = (state.resources || []).filter((r) =>
+        !resFilter ||
+        (r.title || "").toLowerCase().includes(resFilter.toLowerCase()) ||
+        (r.path || "").toLowerCase().includes(resFilter.toLowerCase()) ||
+        (r.usageNote || "").toLowerCase().includes(resFilter.toLowerCase())
+      );
+      contentPane.innerHTML = `
+        <div class="section-header">
+          <h2>资源 · Link 全局资源库</h2>
+          <p>工作空间已移除 — 所有软件、网页与文件统一汇聚于此，供直达启动与 AI 动态调用</p>
+        </div>
+        <div class="card">
+          <div class="btn-row" style="margin-bottom:12px;">
+            <input id="resSearch" class="input" style="flex:1;" value="${esc(resFilter)}" placeholder="搜索软件、网页、别名或路径…" />
+            <button id="btnScanApps" class="btn primary">一键扫描本机应用</button>
+          </div>
+          <div class="btn-row" style="margin-bottom:6px;">
+            <input id="newResTitle" class="input" style="width:140px;" placeholder="名称（如 QQ）" />
+            <input id="newResPath" class="input" style="flex:1;" placeholder="应用路径、文件路径或 https:// 网址" />
+            <input id="newResNote" class="input" style="width:150px;" placeholder="用途说明（可选）" />
+            <button id="btnAddRes" class="btn">添加</button>
+          </div>
+        </div>
+        <div class="item-grid">
+          ${filtered.slice(0, 60).map((r) => `
+            <div class="res-card">
+              <div class="res-card-top">
+                <span class="res-name" title="${esc(r.title)}">${esc(r.title)}</span>
+                <span class="kind-tag">${esc(r.kind === "app" ? "应用" : r.kind === "web" ? "网页" : r.kind === "folder" ? "文件夹" : "文件")}</span>
+              </div>
+              <div class="res-path" title="${esc(r.path)}">${esc(r.path)}</div>
+              <div class="res-foot">
+                <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+                  <input type="checkbox" data-res-share="${esc(r.id)}" ${r.shareWithAi ? "checked" : ""} /> AI 可知晓
+                </label>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn" style="padding:2px 8px;font-size:11px;" data-open-res="${esc(r.path)}" data-open-id="${esc(r.id)}">打开</button>
+                  <button class="btn danger" style="padding:2px 8px;font-size:11px;" data-del-res="${esc(r.id)}">移除</button>
+                </div>
+              </div>
+            </div>`).join("")}
+        </div>`;
+    } else if (activeTab === "automation") {
+      const pairs = state.pairRules || [];
+      const scenes = state.sceneRules || [];
+      contentPane.innerHTML = `
+        <div class="section-header">
+          <h2>自动化 · Reach</h2>
+          <p>管理重复动作自动代做与动态场景准备规则，减少一切准备摩擦</p>
+        </div>
+        <div class="card">
+          <div class="card-title">应用配对自动代做（${pairs.length} 条）</div>
+          ${pairs.length === 0
+            ? `<div style="font-size:12.5px;color:var(--text-secondary);">暂无自动配对规则。开启「感知」后，当你在两个软件间反复切换，Helix 会主动询问是否建立自动配对。</div>`
+            : pairs.map((p) => `
+              <div class="list-item">
+                <div>
+                  <div style="font-weight:600;color:#fff;">${esc(p.triggerName)} → ${esc(p.targetName)}</div>
+                  <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
+                    状态：${p.paused ? "已暂停" : "运行中"} · 已自动启动 ${p.launchedCount} 次 · 跳过 ${p.skippedCount} 次
+                  </div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn" data-toggle-pair="${esc(p.id)}">${p.paused ? "恢复" : "暂停"}</button>
+                  <button class="btn danger" data-del-pair="${esc(p.id)}">撤销</button>
+                </div>
+              </div>`).join("")}
+        </div>
+        <div class="card">
+          <div class="card-title">动态意图准备（替代旧版手动工作空间）</div>
+          <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
+            直接在输入栏说「我想学习」「我想开发」「继续昨天的事情」，Helix 会自动匹配以下资源清单并一键准备：
+          </p>
+          ${scenes.map((s) => `
+            <div class="list-item">
+              <div>
+                <div style="font-weight:600;color:#eef4ff;">${esc(s.name)}</div>
+                <div style="font-size:12px;color:var(--text-secondary);">触发词：${esc((s.triggers || []).join(" / "))} · 关联 ${(s.resourceIds || []).length} 项资源</div>
+              </div>
+            </div>`).join("")}
+        </div>`;
+    } else if (activeTab === "privacy") {
+      const mig = state.migration;
+      contentPane.innerHTML = `
+        <div class="section-header">
+          <h2>隐私与权限 · Axis</h2>
+          <p>透明的执行权限分级、本地加密存储与旧版数据迁移状态</p>
+        </div>
+        <div class="card">
+          <div class="card-title">执行权限策略</div>
+          <div class="setting-row">
+            <div><div class="row-label">低风险已知资源零确认直达</div><div class="row-desc">打开 QQ、微信、浏览器、已知网页及已登记文件时直接执行，不再反复弹窗</div></div>
+            ${renderSwitch("directOpenLowRisk", c.directOpenLowRisk)}
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">保留连续对话记忆</div><div class="row-desc">使用 Windows DPAPI 加密存储在本地目录</div></div>
+            ${renderSwitch("keepMemory", c.keepMemory)}
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">允许向 AI 提供唤醒前活动摘要</div><div class="row-desc">仅在「感知」开启时生效，不含屏幕截图或文档全文</div></div>
+            ${renderSwitch("shareActivityWithAi", c.shareActivityWithAi)}
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">允许向 AI 提供已授权资源目录</div><div class="row-desc">让 Helix 了解你有哪些可用软件与网页工具</div></div>
+            ${renderSwitch("shareResourcesWithAi", c.shareResourcesWithAi)}
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">本地存储与旧版升级</div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;">
+            数据目录：<code class="inline-code">${esc(state.dataDir)}</code>
+          </div>
+          ${mig ? `
+            <div class="status-banner ok" style="margin-bottom:10px;">
+              已从 ${esc(mig.sourceVersion)} 自动无损迁移：融合了 ${mig.migratedSpaces} 个旧工作空间、${mig.migratedResources} 项资源、${mig.migratedMessages} 条对话与 ${mig.migratedMemoryNotes} 条偏好（原旧版文件完整保留未被修改）。
+            </div>` : ""}
+          <div class="btn-row">
+            <button id="btnOpenDataDir" class="btn">打开本地数据目录</button>
+            <button id="btnClearCreds" class="btn danger">清除已保存的 API 凭据</button>
+          </div>
+        </div>`;
+    } else if (activeTab === "about") {
+      contentPane.innerHTML = `
+        <div class="section-header">
+          <h2>关于 Helix v0.15</h2>
+          <p>人的数字延伸 · 从意图到行动，自然无摩擦</p>
+        </div>
+        <div class="card">
+          <div class="card-title">三大日常形态</div>
+          <div style="font-size:13px;color:#dce8fc;line-height:1.8;">
+            <strong>双螺旋</strong>（待机感知与一键唤醒） → <strong>输入与对话</strong>（统一磨砂玻璃与微信式气泡） → <strong>设置中心</strong>（资源、记忆、智能与权限统一收纳）
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">v0.15 体验重构亮点</div>
+          <ul style="margin-left:18px;font-size:12.5px;color:var(--text-secondary);line-height:1.8;">
+            <li>双螺旋与对话框一体化：上侧薄荷青 Digital Strand 随对话向上生长，下侧淡紫 Human Strand 承载输入</li>
+            <li>微信式自适应聊天气泡：完整 Markdown、代码块一键复制、流式输出、引用与重新生成</li>
+            <li>彻底移除「工作空间」：无损迁移至 Link 全局资源、Strand 连续记忆与 Reach 动态准备</li>
+            <li>重定义首页三键：<code>＋</code> 统一多模态输入（含区域截图）、<code>···</code> 双栏设置中心、<code>↑</code> 智能直达</li>
+            <li>消除低风险重复确认（打开 QQ 等零弹窗直达），AI 每轮自动获取授权上下文</li>
+          </ul>
+        </div>`;
+    }
+
+    bindDynamicEvents();
+  }
+
+  function bindDynamicEvents() {
+    contentPane.querySelectorAll("[data-cfg-toggle]").forEach((el) => {
+      el.addEventListener("change", () => updateConfigPatch({ [el.dataset.cfgToggle]: el.checked }));
+    });
+    contentPane.querySelectorAll("[data-cfg-set]").forEach((el) => {
+      el.addEventListener("click", () => updateConfigPatch({ [el.dataset.cfgSet]: el.dataset.val }));
+    });
+    contentPane.querySelectorAll("[data-cfg-num]").forEach((el) => {
+      el.addEventListener("click", () => updateConfigPatch({ [el.dataset.cfgNum]: Number(el.dataset.val) }));
+    });
+    contentPane.querySelectorAll("[data-preset]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const p = state.apiPresets[Number(el.dataset.preset)];
+        if (!p) return;
+        document.getElementById("apiEndpoint").value = p.endpoint;
+        document.getElementById("apiModel").value = p.suggestedModel;
+      });
+    });
+
+    const saveApi = document.getElementById("btnSaveApi");
+    if (saveApi) {
+      saveApi.addEventListener("click", () => {
+        send({
+          action: "saveApiSettings",
+          endpoint: document.getElementById("apiEndpoint").value.trim(),
+          model: document.getElementById("apiModel").value.trim(),
+          apiKey: document.getElementById("apiKey").value.trim(),
+          rememberKey: document.getElementById("apiRemember").checked,
+          autoContextEnabled: document.getElementById("apiAutoCtx").checked,
+          customGuidance: document.getElementById("apiGuidance").value
+        });
+      });
+    }
+    const testApi = document.getElementById("btnTestApi");
+    if (testApi) {
+      testApi.addEventListener("click", () => {
+        apiTestState = { ok: true, message: "正在测试接口连接…" };
+        renderContent();
+        send({
+          action: "testApiConnection",
+          endpoint: document.getElementById("apiEndpoint")?.value?.trim() ?? state.config.endpoint,
+          model: document.getElementById("apiModel")?.value?.trim() ?? state.config.model,
+          apiKey: document.getElementById("apiKey")?.value?.trim() ?? ""
+        });
+      });
+    }
+
+    document.getElementById("btnPreviewOffer")?.addEventListener("click", () => send({ action: "previewOffer" }));
+    document.getElementById("btnResetLearning")?.addEventListener("click", () => {
+      send({ action: "resetProactiveLearning" });
+      showToast("已重置主动询问偏好与冷却");
+    });
+    contentPane.querySelectorAll("[data-toggle-offer]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const bit = 1 << Number(el.dataset.toggleOffer);
+        updateConfigPatch({ disabledOfferMask: (state.config.disabledOfferMask || 0) ^ bit });
+      });
+    });
+
+    document.getElementById("btnAddNote")?.addEventListener("click", () => {
+      const content = document.getElementById("noteInput").value.trim();
+      const category = document.getElementById("noteCat").value;
+      if (!content) return;
+      send({ action: "addMemoryNote", content, category });
+    });
+    contentPane.querySelectorAll("[data-del-note]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "deleteMemoryNote", id: el.dataset.delNote }));
+    });
+    contentPane.querySelectorAll("[data-del-msg]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "deleteMessage", id: el.dataset.delMsg }));
+    });
+    document.getElementById("btnClearAllMsgs")?.addEventListener("click", () => send({ action: "clearMessages" }));
+    document.getElementById("memSearch")?.addEventListener("input", (e) => { memFilter = e.target.value; renderContent(); });
+
+    document.getElementById("resSearch")?.addEventListener("input", (e) => { resFilter = e.target.value; renderContent(); });
+    document.getElementById("btnScanApps")?.addEventListener("click", () => send({ action: "scanApps" }));
+    document.getElementById("btnAddRes")?.addEventListener("click", () => {
+      const title = document.getElementById("newResTitle").value.trim();
+      const path = document.getElementById("newResPath").value.trim();
+      const usageNote = document.getElementById("newResNote").value.trim();
+      if (!path) return;
+      send({ action: "addResource", title, path, usageNote });
+    });
+    contentPane.querySelectorAll("[data-res-share]").forEach((el) => {
+      el.addEventListener("change", () => send({ action: "updateResource", id: el.dataset.resShare, shareWithAi: el.checked }));
+    });
+    contentPane.querySelectorAll("[data-open-res]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "directOpenResource", path: el.dataset.openRes, id: el.dataset.openId }));
+    });
+    contentPane.querySelectorAll("[data-del-res]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "deleteResource", id: el.dataset.delRes }));
+    });
+
+    contentPane.querySelectorAll("[data-toggle-pair]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "togglePairRule", id: el.dataset.togglePair }));
+    });
+    contentPane.querySelectorAll("[data-del-pair]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "deletePairRule", id: el.dataset.delPair }));
+    });
+
+    document.getElementById("btnOpenDataDir")?.addEventListener("click", () => send({ action: "openDataDir" }));
+    document.getElementById("btnClearCreds")?.addEventListener("click", () => {
+      send({ action: "clearCredentials" });
+      showToast("已清除已保存的 API 凭据");
+    });
+  }
+
+  // Sidebar & Window chrome
+  sidebar.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-tab]");
+    if (!btn) return;
+    activeTab = btn.dataset.tab;
+    renderSidebar();
+    renderContent();
+  });
+  document.getElementById("titlebar").addEventListener("mousedown", (e) => {
+    if (e.target.closest("button")) return;
+    send({ action: "dragSettingsWindow" });
+  });
+  document.getElementById("btnMin").addEventListener("click", () => send({ action: "minimizeSettings" }));
+  document.getElementById("btnClose").addEventListener("click", () => send({ action: "closeSettings" }));
+
+  // Incoming Host Messages
+  if (isNative) {
+    window.chrome.webview.addEventListener("message", (ev) => {
+      const msg = ev.data;
+      if (!msg) return;
+      if (msg.type === "state") {
+        state = { ...state, ...msg.payload };
+        renderContent();
+      } else if (msg.type === "selectTab") {
+        activeTab = msg.tab || "general";
+        renderSidebar();
+        renderContent();
+      } else if (msg.type === "apiTestResult") {
+        apiTestState = { ok: msg.ok, message: msg.message };
+        renderContent();
+      } else if (msg.type === "toast") {
+        showToast(msg.text || "");
+      }
+    });
+  }
+
+  function handleDemoAction(payload) {
+    if (payload.action === "saveApiSettings") showToast("演示模式：配置已更新");
+    else if (payload.action === "testApiConnection") {
+      apiTestState = { ok: true, message: "演示模式：连接成功！模型返回 OK" };
+      renderContent();
+    } else if (payload.action === "previewOffer") {
+      window.open("bubble.html", "_blank");
+    } else if (payload.action === "addMemoryNote") {
+      state.memoryNotes.push({ id: "n-" + Date.now(), category: payload.category, content: payload.content });
+      renderContent();
+    } else if (payload.action === "deleteMemoryNote") {
+      state.memoryNotes = state.memoryNotes.filter((n) => n.id !== payload.id);
+      renderContent();
+    }
+  }
+
+  renderSidebar();
+  renderContent();
+  send({ action: "ready" });
+})();
