@@ -94,7 +94,31 @@ internal static class Win32Interop
     [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr hObject);
 
     // DWM
+    public const int DWMWA_BORDER_COLOR = 34;
+    public const int DWMWCP_DONOTROUND = 1;
+    public const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MARGINS { public int Left, Right, Top, Bottom; }
+
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+    [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref uint pvAttribute, int cbAttribute);
+    [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS pMarInset);
+
+    /// <summary>
+    /// Enables true per-pixel alpha transparency for a frameless HWND-hosted WebView2 window on Windows 10/11
+    /// with ZERO black corners, ZERO gray Windows 11 8px backdrop, and ZERO 1px window border.
+    /// </summary>
+    public static void EnableTransparentFramelessDwm(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        int noRound = DWMWCP_DONOTROUND;
+        _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref noRound, sizeof(int));
+        uint noBorder = DWMWA_COLOR_NONE;
+        _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref noBorder, sizeof(uint));
+        var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        _ = DwmExtendFrameIntoClientArea(hwnd, ref margins);
+    }
 
     // Kernel32
     [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);

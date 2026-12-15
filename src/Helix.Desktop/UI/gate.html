@@ -8,102 +8,104 @@
   <link rel="stylesheet" href="gate.css" />
 </head>
 <body>
-  <div id="gateRoot" class="gate-root mode-idle">
+  <div id="stageBackdrop" class="stage-backdrop">
     <canvas id="helixCanvas"></canvas>
 
-    <!-- Idle DNA interaction overlay -->
-    <div id="idleOverlay" class="idle-overlay" title="单击唤醒 Helix · 拖动移动位置"></div>
+    <div id="gatePanel" class="gate-panel is-idle">
+      <!-- Idle DNA interaction overlay -->
+      <div id="idleOverlay" class="idle-overlay" title="单击唤醒 Helix · 拖动移动位置"></div>
 
-    <!-- Subtle top-right icons in Chat mode (appear on hover) -->
-    <div class="chat-corner-tools">
-      <button id="btnNewChat" class="mini-icon-btn" title="清空当前对话视图">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-      </button>
-      <button id="btnExpandHeight" class="mini-icon-btn" title="切换紧凑 / 展开高度">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-      </button>
-      <button id="btnChatCollapse" class="mini-icon-btn" title="收起为双螺旋 (Esc)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-      </button>
-    </div>
-
-    <!-- Unified WeChat-style Adaptive Chat Stream -->
-    <div id="chatStream" class="chat-stream"></div>
-
-    <!-- Inline Glass Feedback / Disambiguation / Scene Prep Drawer -->
-    <div id="inlineDrawer" class="inline-drawer"></div>
-
-    <!-- "+" Everything is Input Popover -->
-    <div id="plusPopover" class="plus-popover">
-      <div class="plus-grid">
-        <button class="plus-tile" data-plus="file">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <span>文件</span>
+      <!-- Subtle top-right icons in Chat mode -->
+      <div class="chat-corner-tools">
+        <button id="btnNewChat" class="mini-icon-btn" title="清空当前对话视图">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         </button>
-        <button class="plus-tile" data-plus="folder">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          <span>文件夹</span>
+        <button id="btnExpandHeight" class="mini-icon-btn" title="切换紧凑 / 展开高度">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
         </button>
-        <button class="plus-tile" data-plus="image">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-          <span>图片</span>
-        </button>
-        <button class="plus-tile" data-plus="screenshot">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
-          <span>截图</span>
-        </button>
-        <button class="plus-tile" data-plus="url">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-          <span>网页链接</span>
-        </button>
-        <button class="plus-tile" data-plus="resource">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span>引用资源</span>
-        </button>
-        <button class="plus-tile" data-plus="memory">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
-          <span>历史记忆</span>
-        </button>
-        <button class="plus-tile" data-plus="context">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
-          <span>当前感知</span>
+        <button id="btnChatCollapse" class="mini-icon-btn" title="收起为双螺旋 (Esc)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
-      <div id="plusUrlRow" class="plus-url-row">
-        <input id="plusUrlInput" class="plus-url-input" placeholder="输入 https:// 网址后回车添加" />
-        <button id="plusUrlAdd" class="pill-action primary">添加</button>
-      </div>
-    </div>
 
-    <!-- Active Quote + Attachment Chips -->
-    <div id="composerExtras" class="composer-extras">
-      <div id="quoteBar" class="quote-bar" style="display:none;">
-        <span id="quoteText"></span>
-        <button id="clearQuote" style="border:none;background:none;color:#a9b9d4;cursor:pointer;">✕</button>
-      </div>
-      <div id="chipsRow" class="chips-row"></div>
-    </div>
+      <!-- Unified WeChat-style Adaptive Chat Stream -->
+      <div id="chatStream" class="chat-stream"></div>
 
-    <!-- Unified Bottom Input Bar -->
-    <div class="input-bar">
-      <div id="dnaAnchor" class="dna-anchor" title="单击收起 · 拖动移动">
-        <div class="dna-collapse-hint">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      <!-- Inline Glass Feedback / Disambiguation / Scene Prep Drawer -->
+      <div id="inlineDrawer" class="inline-drawer"></div>
+
+      <!-- "+" Everything is Input Popover -->
+      <div id="plusPopover" class="plus-popover">
+        <div class="plus-grid">
+          <button class="plus-tile" data-plus="file">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>文件</span>
+          </button>
+          <button class="plus-tile" data-plus="folder">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>文件夹</span>
+          </button>
+          <button class="plus-tile" data-plus="image">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <span>图片</span>
+          </button>
+          <button class="plus-tile" data-plus="screenshot">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>截图</span>
+          </button>
+          <button class="plus-tile" data-plus="url">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <span>网页链接</span>
+          </button>
+          <button class="plus-tile" data-plus="resource">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span>引用资源</span>
+          </button>
+          <button class="plus-tile" data-plus="memory">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            <span>历史记忆</span>
+          </button>
+          <button class="plus-tile" data-plus="context">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
+            <span>当前感知</span>
+          </button>
+        </div>
+        <div id="plusUrlRow" class="plus-url-row">
+          <input id="plusUrlInput" class="plus-url-input" placeholder="输入 https:// 网址后回车添加" />
+          <button id="plusUrlAdd" class="pill-action primary">添加</button>
         </div>
       </div>
 
-      <textarea id="promptInput" class="prompt-input" rows="1" placeholder="我想……"></textarea>
+      <!-- Active Quote + Attachment Chips -->
+      <div id="composerExtras" class="composer-extras">
+        <div id="quoteBar" class="quote-bar" style="display:none;">
+          <span id="quoteText"></span>
+          <button id="clearQuote" style="border:none;background:none;color:#a9b9d4;cursor:pointer;">✕</button>
+        </div>
+        <div id="chipsRow" class="chips-row"></div>
+      </div>
 
-      <div class="bar-actions">
-        <button id="btnPlus" class="bar-btn" title="添加输入内容 (Everything is Input)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
-        <button id="btnSettings" class="bar-btn" title="设置中心">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>
-        </button>
-        <button id="btnSend" class="bar-btn send-btn" title="提交 / 展开对话 (Enter)">
-          <svg id="sendIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-        </button>
+      <!-- Unified Bottom Input Bar -->
+      <div class="input-bar">
+        <div id="dnaAnchor" class="dna-anchor" title="单击收起 · 拖动移动">
+          <div class="dna-collapse-hint">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </div>
+        </div>
+
+        <textarea id="promptInput" class="prompt-input" rows="1" placeholder="我想……"></textarea>
+
+        <div class="bar-actions">
+          <button id="btnPlus" class="bar-btn" title="添加输入内容 (Everything is Input)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button id="btnSettings" class="bar-btn" title="设置中心">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>
+          </button>
+          <button id="btnSend" class="bar-btn send-btn" title="提交 / 展开对话 (Enter)">
+            <svg id="sendIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+        </div>
       </div>
     </div>
   </div>

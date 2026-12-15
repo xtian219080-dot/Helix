@@ -192,6 +192,7 @@ Console.WriteLine("\n[5] Pulse Engine & App-Pair Auto-Delegation");
         offer = engine.ObserveSample(cfg, [], app, "医学笔记", idleMs: i == 8 ? 3000u : 400u, t0.AddSeconds(i * 2));
     }
     Assert(engine.LastExternalSnapshot.Valid && engine.LastExternalSnapshot.AppName == "Chrome", "Preserves pre-wake external app snapshot");
+    Assert(engine.LastExternalSnapshot.RecentTrail.Count == 2, "Tracks rolling Ambient Sense work trail across apps");
     Assert(offer is not null && offer.Kind == "app_pair", "Detects repeated app switching and proposes App Pair when user pauses");
 
     // Feedback learning: "never" disables that offer category

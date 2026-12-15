@@ -239,6 +239,17 @@ public sealed class HelixAppController : IDisposable
                 BroadcastState();
                 break;
 
+            case "requestWakeStage":
+            {
+                string targetMode = root.TryGetProperty("mode", out var m) ? m.GetString() ?? "input" : "input";
+                GateWindow?.PrepareAwakeStage(targetMode, "");
+                break;
+            }
+
+            case "finishCollapse":
+                GateWindow?.ShrinkToIdleCompact();
+                break;
+
             case "setGateMode":
             {
                 string mode = root.GetProperty("mode").GetString() ?? "idle";

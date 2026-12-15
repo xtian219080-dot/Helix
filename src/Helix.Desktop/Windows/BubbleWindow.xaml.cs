@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
+using Helix.Core;
 using Helix.Core.Models;
 using Helix.Core.Storage;
 using Helix.Desktop.Native;
@@ -28,13 +28,10 @@ public partial class BubbleWindow : Window
             int ex = Win32Interop.GetWindowLongW(_hwnd, Win32Interop.GWL_EXSTYLE);
             Win32Interop.SetWindowLongW(_hwnd, Win32Interop.GWL_EXSTYLE,
                 ex | Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE);
-            Win32Interop.ApplyModernDwmStyle(_hwnd, tryAcrylic: true);
-            var dpi = VisualTreeHelper.GetDpi(this);
-            Win32Interop.ApplyRoundedRegion(
-                _hwnd,
-                (int)Math.Round(Width * dpi.DpiScaleX),
-                (int)Math.Round(Height * dpi.DpiScaleY),
-                (int)Math.Round(22 * dpi.DpiScaleX));
+            Win32Interop.EnableTransparentFramelessDwm(_hwnd);
+            var src = HwndSource.FromHwnd(_hwnd);
+            if (src?.CompositionTarget is not null)
+                src.CompositionTarget.BackgroundColor = System.Windows.Media.Colors.Transparent;
         };
 
         Loaded += OnLoaded;
@@ -79,14 +76,14 @@ public partial class BubbleWindow : Window
         {
             bool gateOnRight = gate.Left + gate.Width / 2.0 > work.Left + work.Width / 2.0;
             Left = gateOnRight
-                ? Helix.Core.Compat.Clamp(gate.Left - Width - 14, work.Left + 12, work.Right - Width - 12)
-                : Helix.Core.Compat.Clamp(gate.Left + gate.Width + 14, work.Left + 12, work.Right - Width - 12);
-            Top = Helix.Core.Compat.Clamp(gate.Top + 10, work.Top + 12, work.Bottom - Height - 12);
+                ? Compat.Clamp(gate.Left - Width - 6, work.Left + 8, work.Right - Width - 8)
+                : Compat.Clamp(gate.Left + gate.Width + 6, work.Left + 8, work.Right - Width - 8);
+            Top = Compat.Clamp(gate.Top + 4, work.Top + 8, work.Bottom - Height - 8);
         }
         else
         {
-            Left = work.Right - Width - 24;
-            Top = work.Bottom - Height - 24;
+            Left = work.Right - Width - 20;
+            Top = work.Bottom - Height - 20;
         }
 
         Show();

@@ -1,6 +1,7 @@
 (() => {
   const isNative = Boolean(window.chrome && window.chrome.webview);
-  const gateRoot = document.getElementById("gateRoot");
+  const stageBackdrop = document.getElementById("stageBackdrop");
+  const gatePanel = document.getElementById("gatePanel");
   const canvas = document.getElementById("helixCanvas");
   const ctx = canvas.getContext("2d");
   const idleOverlay = document.getElementById("idleOverlay");
@@ -44,24 +45,47 @@
     isStreaming: false
   };
 
+  // Logical state & continuous 60fps animation state
   let mode = "idle"; // idle | input | chat
+  let stageActive = false; // true while expanded 500x660 stage is mounted
+  let collapsing = false;
   let chatExpandedTall = false;
   let plusOpen = false;
   let attachments = [];
   let quotedText = "";
+
+  // Continuous spring/morph parameters (0 = vertical idle DNA, 1 = full horizontal pill/chat)
+  let morphT = 0;
+  let targetMorphT = 0;
+  let animPanelH = 178;
+  let targetPanelH = 178;
+
+  // Stage geometry sent from GateWindow so idle -> awake has 0.0px jump!
+  let stageGeo = {
+    idleLocalX: 42,
+    idleLocalY: 98,
+    anchorOnRight: true,
+    stageWidth: 500,
+    stageHeight: 660
+  };
+
   let isTypingGlow = 0;
   let sendPulse = 0;
+  let idleHover = 0;
   let phase = 0;
   let dragStart = null;
   let toastTimer = null;
+  let lastFrameMs = performance.now();
 
-  // Communication bridge (Native WebView2 OR Standalone Browser Demo Mode)
+  const IDLE_CAPSULE_W = 68;
+  const IDLE_CAPSULE_H = 178;
+  const AWAKE_PANEL_W = 468;
+  const STAGE_PAD_X = 16;
+  const STAGE_PAD_BOTTOM = 20;
+
   function sendToHost(payload) {
-    if (isNative) {
-      window.chrome.webview.postMessage(payload);
-    } else {
-      handleDemoHost(payload);
-    }
+    if (isNative) window.chrome.webview.postMessage(payload);
+    else handleDemoHost(payload);
   }
 
   function showToast(text) {
@@ -71,61 +95,105 @@
     toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
   }
 
-  function computeRequestedHeight() {
-    if (mode === "idle") return 178;
+  function easeInOutCubic(t) {
+    t = Math.max(0, Math.min(1, t));
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  function easeOutCubic(t) {
+    t = Math.max(0, Math.min(1, t));
+    return 1 - Math.pow(1 - t, 3);
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function computeAwakeTargetHeight() {
     if (mode === "input") {
       let h = 76;
       if (attachments.length > 0 || quotedText) h += 38;
-      if (plusOpen) h += plusUrlRow.classList.contains("open") ? 174 : 136;
-      if (inlineDrawer.classList.contains("open")) h += 94;
+      if (plusOpen) h += plusUrlRow.classList.contains("open") ? 180 : 142;
+      if (inlineDrawer.classList.contains("open")) h += 102;
       const lines = Math.min(3, Math.max(1, promptInput.value.split("\n").length));
       h += (lines - 1) * 20;
-      return Math.min(320, h);
+      return Math.min(340, h);
     }
-    // Chat mode: adaptive height based on message count & length!
-    if (chatExpandedTall) return 580;
+    const maxH = Math.max(360, (stageBackdrop.clientHeight || 660) - STAGE_PAD_BOTTOM - 18);
+    if (chatExpandedTall) return Math.min(590, maxH);
     const msgCount = appState.messages.length;
     const totalChars = appState.messages.reduce((acc, m) => acc + (m.content?.length || 0), 0);
-    let h = 290 + Math.min(240, msgCount * 36 + Math.floor(totalChars / 18));
+    let h = 300 + Math.min(250, msgCount * 38 + Math.floor(totalChars / 18));
     if (attachments.length > 0 || quotedText) h += 36;
-    if (plusOpen) h += 126;
-    if (inlineDrawer.classList.contains("open")) h += 84;
-    return Math.max(320, Math.min(590, h));
+    if (plusOpen) h += 136;
+    if (inlineDrawer.classList.contains("open")) h += 92;
+    return Math.max(330, Math.min(maxH, h));
   }
 
-  function syncModeClassAndResize() {
-    gateRoot.classList.remove("mode-idle", "mode-input", "mode-input-compact", "mode-chat");
+  function updateTargetHeight() {
     if (mode === "idle") {
-      gateRoot.classList.add("mode-idle");
-    } else if (mode === "input") {
-      gateRoot.classList.add("mode-input");
-      if (!plusOpen && !inlineDrawer.classList.contains("open") && attachments.length === 0 && !quotedText) {
-        gateRoot.classList.add("mode-input-compact");
-      }
+      targetPanelH = IDLE_CAPSULE_H;
     } else {
-      gateRoot.classList.add("mode-chat");
+      targetPanelH = computeAwakeTargetHeight();
     }
-    const h = computeRequestedHeight();
-    sendToHost({ action: "setGateMode", mode, height: h });
-    if (!isNative && window.__demoResize) window.__demoResize(mode, h);
   }
 
-  function setMode(nextMode) {
-    mode = nextMode;
-    if (nextMode === "idle") {
-      plusOpen = false;
-      plusPopover.classList.remove("open");
-      btnPlus.classList.remove("active");
-      inlineDrawer.classList.remove("open");
+  function requestWake(targetMode = "input", prefill = "") {
+    if (stageActive && !collapsing) {
+      enterAwakeMode(targetMode, prefill);
+      return;
     }
-    syncModeClassAndResize();
-    if (nextMode !== "idle") {
-      setTimeout(() => promptInput.focus(), 40);
+    if (isNative) {
+      sendToHost({ action: "requestWakeStage", mode: targetMode });
+    } else {
+      // Standalone browser preview: stage is always full viewport
+      const sw = stageBackdrop.clientWidth || 500;
+      const sh = stageBackdrop.clientHeight || 660;
+      onHostMessage({
+        type: "stageReady",
+        targetMode,
+        prefill,
+        idleLocalX: sw - STAGE_PAD_X - IDLE_CAPSULE_W / 2,
+        idleLocalY: sh - STAGE_PAD_BOTTOM - 38,
+        anchorOnRight: true,
+        stageWidth: sw,
+        stageHeight: sh
+      });
     }
-    if (nextMode === "chat") {
+  }
+
+  function enterAwakeMode(targetMode, prefill = "") {
+    collapsing = false;
+    mode = targetMode;
+    targetMorphT = 1;
+    gatePanel.classList.remove("is-idle");
+    if (mode === "chat") {
+      gatePanel.classList.add("is-chat");
       renderMessages();
-      scrollToBottom();
+      requestAnimationFrame(() => {
+        gatePanel.classList.add("chat-visible");
+        scrollToBottom();
+      });
+    } else {
+      gatePanel.classList.remove("is-chat", "chat-visible");
     }
+    if (prefill) promptInput.value = prefill;
+    updateTargetHeight();
+    setTimeout(() => promptInput.focus(), 140);
+  }
+
+  function startSmoothCollapse() {
+    if (mode === "idle" && !stageActive) return;
+    collapsing = true;
+    plusOpen = false;
+    plusPopover.classList.remove("open");
+    plusUrlRow.classList.remove("open");
+    btnPlus.classList.remove("active");
+    inlineDrawer.classList.remove("open");
+    gatePanel.classList.remove("chat-visible", "ui-visible");
+    mode = "idle";
+    targetMorphT = 0;
+    targetPanelH = IDLE_CAPSULE_H;
   }
 
   function applyAppearance() {
@@ -150,7 +218,7 @@
 
     const has = Boolean(quotedText) || attachments.length > 0;
     composerExtras.classList.toggle("has-items", has);
-    if (mode !== "idle") syncModeClassAndResize();
+    if (mode !== "idle") updateTargetHeight();
   }
 
   function updateSendButtonIcon() {
@@ -238,13 +306,13 @@
   function openInlineDrawer(html) {
     inlineDrawer.innerHTML = html;
     inlineDrawer.classList.add("open");
-    syncModeClassAndResize();
+    updateTargetHeight();
   }
 
   function closeInlineDrawer() {
     inlineDrawer.classList.remove("open");
     inlineDrawer.innerHTML = "";
-    syncModeClassAndResize();
+    updateTargetHeight();
   }
 
   function submitCurrentInput(forceAi = false) {
@@ -255,7 +323,7 @@
 
     const text = promptInput.value.trim();
     if (!text && attachments.length === 0) {
-      if (mode === "input") setMode("chat");
+      if (mode === "input") enterAwakeMode("chat");
       return;
     }
 
@@ -280,7 +348,15 @@
     renderExtras();
   }
 
-  // Event Wiring
+  // Click on transparent backdrop outside glass panel smoothly collapses Helix!
+  stageBackdrop.addEventListener("mousedown", (e) => {
+    if (e.target === stageBackdrop && mode !== "idle") {
+      startSmoothCollapse();
+    }
+  });
+
+  idleOverlay.addEventListener("mouseenter", () => (idleHover = 1));
+  idleOverlay.addEventListener("mouseleave", () => (idleHover = 0));
   idleOverlay.addEventListener("mousedown", (e) => {
     dragStart = { x: e.screenX, y: e.screenY, moved: false };
   });
@@ -294,7 +370,7 @@
   });
   window.addEventListener("mouseup", () => {
     if (dragStart && !dragStart.moved && mode === "idle") {
-      setMode("input");
+      requestWake("input");
     }
     dragStart = null;
   });
@@ -303,7 +379,7 @@
     dragStart = { x: e.screenX, y: e.screenY, moved: false };
   });
   dnaAnchor.addEventListener("click", () => {
-    if (mode !== "idle") setMode("idle");
+    if (mode !== "idle") startSmoothCollapse();
   });
 
   btnPlus.addEventListener("click", () => {
@@ -311,7 +387,7 @@
     plusPopover.classList.toggle("open", plusOpen);
     btnPlus.classList.toggle("active", plusOpen);
     if (!plusOpen) plusUrlRow.classList.remove("open");
-    syncModeClassAndResize();
+    updateTargetHeight();
   });
 
   plusPopover.addEventListener("click", (e) => {
@@ -325,7 +401,7 @@
     else if (kind === "url") {
       plusUrlRow.classList.add("open");
       plusUrlInput.focus();
-      syncModeClassAndResize();
+      updateTargetHeight();
     } else if (kind === "resource") {
       const top = (appState.resources || []).slice(0, 6);
       openInlineDrawer(
@@ -337,9 +413,8 @@
       plusOpen = false; plusPopover.classList.remove("open"); btnPlus.classList.remove("active");
     } else if (kind === "memory") {
       const notes = (appState.memoryNotes || []).slice(-4);
-      if (notes.length === 0) {
-        showToast("暂无保存的记忆笔记，可在设置中心 → 记忆添加");
-      } else {
+      if (notes.length === 0) showToast("暂无保存的记忆笔记，可在设置中心 → 记忆添加");
+      else {
         attachments.push({
           id: "mem-" + Date.now(),
           kind: "memory",
@@ -359,9 +434,7 @@
           previewText: `唤醒前应用：${snap.appName}${snap.windowTitle ? " | 标题：" + snap.windowTitle : ""}`
         });
         renderExtras();
-      } else {
-        showToast("尚未采集到外部应用感知，可在设置中心 → 感知开启");
-      }
+      } else showToast("尚未采集到外部应用感知，可在设置中心 → 感知开启");
       plusOpen = false; plusPopover.classList.remove("open"); btnPlus.classList.remove("active");
     }
   });
@@ -390,9 +463,9 @@
   });
   document.getElementById("btnExpandHeight").addEventListener("click", () => {
     chatExpandedTall = !chatExpandedTall;
-    syncModeClassAndResize();
+    updateTargetHeight();
   });
-  document.getElementById("btnChatCollapse").addEventListener("click", () => setMode("idle"));
+  document.getElementById("btnChatCollapse").addEventListener("click", () => startSmoothCollapse());
   document.getElementById("clearQuote").addEventListener("click", () => { quotedText = ""; renderExtras(); });
 
   chipsRow.addEventListener("click", (e) => {
@@ -406,7 +479,7 @@
     isTypingGlow = 1.0;
     promptInput.style.height = "auto";
     promptInput.style.height = Math.min(80, promptInput.scrollHeight) + "px";
-    if (mode === "input") syncModeClassAndResize();
+    if (mode === "input") updateTargetHeight();
   });
 
   promptInput.addEventListener("keydown", (e) => {
@@ -416,11 +489,10 @@
       submitCurrentInput(false);
     } else if (e.key === "Escape") {
       e.preventDefault();
-      setMode("idle");
+      startSmoothCollapse();
     }
   });
 
-  // Paste image directly into Everything is Input!
   promptInput.addEventListener("paste", (e) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -432,13 +504,7 @@
         reader.onload = () => {
           const dataUrl = String(reader.result || "");
           const base64 = dataUrl.split(",")[1] || "";
-          attachments.push({
-            id: "paste-" + Date.now(),
-            kind: "image",
-            label: "粘贴的图片",
-            base64ImageData: base64,
-            mimeType: item.type
-          });
+          attachments.push({ id: "paste-" + Date.now(), kind: "image", label: "粘贴的图片", base64ImageData: base64, mimeType: item.type });
           renderExtras();
         };
         reader.readAsDataURL(file);
@@ -447,7 +513,6 @@
     }
   });
 
-  // Delegated clicks inside chatStream & inlineDrawer
   chatStream.addEventListener("click", (e) => {
     const copyCode = e.target.closest("[data-copy-code]");
     if (copyCode) {
@@ -470,22 +535,13 @@
       return;
     }
     const regen = e.target.closest("[data-regen]");
-    if (regen) {
-      sendToHost({ action: "regenerateLast" });
-      return;
-    }
+    if (regen) { sendToHost({ action: "regenerateLast" }); return; }
     const link = e.target.closest("[data-open-url]");
-    if (link) {
-      e.preventDefault();
-      sendToHost({ action: "directOpenResource", path: link.dataset.openUrl });
-    }
+    if (link) { e.preventDefault(); sendToHost({ action: "directOpenResource", path: link.dataset.openUrl }); }
   });
 
   inlineDrawer.addEventListener("click", (e) => {
-    if (e.target.closest("[data-close-drawer]")) {
-      closeInlineDrawer();
-      return;
-    }
+    if (e.target.closest("[data-close-drawer]")) { closeInlineDrawer(); return; }
     const openBtn = e.target.closest("[data-open-path]");
     if (openBtn) {
       sendToHost({ action: "directOpenResource", path: openBtn.dataset.openPath, id: openBtn.dataset.openId || null });
@@ -493,17 +549,9 @@
       return;
     }
     const scanBtn = e.target.closest("[data-scan-apps]");
-    if (scanBtn) {
-      sendToHost({ action: "scanApps" });
-      closeInlineDrawer();
-      return;
-    }
+    if (scanBtn) { sendToHost({ action: "scanApps" }); closeInlineDrawer(); return; }
     const settingsBtn = e.target.closest("[data-open-tab]");
-    if (settingsBtn) {
-      sendToHost({ action: "openSettings", tab: settingsBtn.dataset.openTab });
-      closeInlineDrawer();
-      return;
-    }
+    if (settingsBtn) { sendToHost({ action: "openSettings", tab: settingsBtn.dataset.openTab }); closeInlineDrawer(); return; }
     const askAiBtn = e.target.closest("[data-ask-ai]");
     if (askAiBtn) {
       const q = decodeURIComponent(askAiBtn.dataset.askAi);
@@ -541,26 +589,35 @@
         if (mode === "chat") renderMessages();
         break;
 
+      case "stageReady":
+        stageActive = true;
+        stageGeo = {
+          idleLocalX: msg.idleLocalX,
+          idleLocalY: msg.idleLocalY,
+          anchorOnRight: msg.anchorOnRight !== false,
+          stageWidth: msg.stageWidth || 500,
+          stageHeight: msg.stageHeight || 660
+        };
+        morphT = 0;
+        animPanelH = IDLE_CAPSULE_H;
+        enterAwakeMode(msg.targetMode || "input", msg.prefill || "");
+        break;
+
       case "command":
-        if (msg.command === "wakeInput") setMode("input");
-        else if (msg.command === "wakeChat") {
-          setMode("chat");
-          if (msg.prefill) {
-            promptInput.value = msg.prefill;
-            promptInput.focus();
-          }
-        } else if (msg.command === "collapse") setMode("idle");
+        if (msg.command === "wakeInput") requestWake("input");
+        else if (msg.command === "wakeChat") requestWake("chat", msg.prefill || "");
+        else if (msg.command === "collapse") startSmoothCollapse();
         break;
 
       case "attachmentAdded":
-        if (mode === "idle") setMode("input");
+        if (mode === "idle") requestWake("input");
         attachments.push(msg.attachment);
         renderExtras();
         break;
 
       case "actionExecuted":
         showToast(msg.text || "已执行");
-        if (msg.collapse) setTimeout(() => setMode("idle"), 550);
+        if (msg.collapse) setTimeout(() => startSmoothCollapse(), 520);
         break;
 
       case "toast":
@@ -575,8 +632,8 @@
         appState.messages.push(msg.userMessage, msg.assistantMessage);
         appState.isStreaming = true;
         updateSendButtonIcon();
-        if (mode !== "chat") setMode("chat");
-        else { renderMessages(); syncModeClassAndResize(); }
+        if (mode !== "chat") enterAwakeMode("chat");
+        else { renderMessages(); updateTargetHeight(); }
         scrollToBottom();
         break;
 
@@ -585,6 +642,7 @@
         if (target) {
           target.content += msg.delta;
           renderMessages();
+          updateTargetHeight();
           scrollToBottom();
         }
         break;
@@ -599,7 +657,7 @@
         appState.isStreaming = false;
         updateSendButtonIcon();
         renderMessages();
-        syncModeClassAndResize();
+        updateTargetHeight();
         scrollToBottom();
         break;
       }
@@ -661,162 +719,270 @@
   }
 
   // =========================================================================
-  // 60fps Luminous DNA Double-Helix Canvas Renderer
-  // - Idle: Vertical braided 3D double helix with subtle base-pair rungs
-  // - Input / Chat: Left braided helix anchor smoothly splits into:
-  //   * Top Digital Strand (mint-cyan) along the top edge (lifts upward with Chat!)
-  //   * Bottom Human Strand (lavender) along the bottom edge of the input bar
+  // Silky 60fps Continuous Morphing & Liquid-Glass Glowing Ribbon DNA Engine
   // =========================================================================
-  function renderHelixFrame() {
+  function renderFrame(nowMs) {
+    const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
+    lastFrameMs = nowMs;
+
     const dpr = window.devicePixelRatio || 1;
-    const w = gateRoot.clientWidth;
-    const h = gateRoot.clientHeight;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+    const sw = stageBackdrop.clientWidth || 84;
+    const sh = stageBackdrop.clientHeight || 196;
+    if (canvas.width !== Math.round(sw * dpr) || canvas.height !== Math.round(sh * dpr)) {
+      canvas.width = Math.round(sw * dpr);
+      canvas.height = Math.round(sh * dpr);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    ctx.clearRect(0, 0, sw, sh);
 
-    const pal = PALETTES[appState.config.tintPreset || 0] || PALETTES[0];
-    const speedFactor = appState.config.animationsEnabled === false ? 0 : (appState.config.helixSpeed ?? 1);
-    const baseSpeed = appState.isStreaming ? 0.075 : (mode === "idle" ? 0.028 : 0.022);
-    phase += baseSpeed * (speedFactor === 0 ? 0 : speedFactor === 2 ? 1.55 : 1.0);
-    isTypingGlow *= 0.92;
-    sendPulse *= 0.90;
-
-    if (mode === "idle") {
-      drawVerticalHelix(w, h, pal);
+    // Advance morph timeline smoothly (~370ms wake / ~340ms collapse)
+    const animEnabled = appState.config.animationsEnabled !== false;
+    if (!animEnabled) {
+      morphT = targetMorphT;
+      animPanelH = targetPanelH;
     } else {
-      drawIntegratedStrands(w, h, pal);
+      const morphDuration = targetMorphT > morphT ? 0.37 : 0.34;
+      const step = dt / morphDuration;
+      if (morphT < targetMorphT) morphT = Math.min(targetMorphT, morphT + step);
+      else if (morphT > targetMorphT) morphT = Math.max(targetMorphT, morphT - step);
+
+      // Exponential spring smoothing for panel height (Input <-> Chat <-> Popover)
+      const smoothFactor = 1 - Math.exp(-13.5 * dt);
+      animPanelH += (targetPanelH - animPanelH) * smoothFactor;
+      if (Math.abs(targetPanelH - animPanelH) < 0.4) animPanelH = targetPanelH;
     }
-    requestAnimationFrame(renderHelixFrame);
+
+    // Show input controls once pill is mostly unfolded
+    gatePanel.classList.toggle("ui-visible", morphT > 0.62 && !collapsing);
+
+    // Finish reverse collapse back to compact native idle window
+    if (collapsing && morphT <= 0.001) {
+      collapsing = false;
+      stageActive = false;
+      gatePanel.classList.remove("is-chat", "chat-visible", "ui-visible");
+      gatePanel.classList.add("is-idle");
+      if (isNative) sendToHost({ action: "finishCollapse" });
+    }
+
+    // Compute live panel geometry (Left, Top, Width, Height, BorderRadius)
+    let pLeft, pTop, pW, pH, pRadius;
+    if (!stageActive && morphT <= 0.001) {
+      // Compact idle window (84x196) or standalone idle center
+      pW = IDLE_CAPSULE_W;
+      pH = IDLE_CAPSULE_H;
+      pLeft = (sw - pW) / 2;
+      pTop = (sh - pH) / 2;
+      pRadius = 34;
+    } else {
+      const eMorph = easeInOutCubic(morphT);
+      const awakeW = Math.min(AWAKE_PANEL_W, sw - STAGE_PAD_X * 2);
+      const awakeLeft = stageGeo.anchorOnRight
+        ? sw - STAGE_PAD_X - awakeW
+        : STAGE_PAD_X;
+      const awakeBottom = sh - STAGE_PAD_BOTTOM;
+
+      // Idle capsule start rect inside the stage (matches exact desktop position!)
+      const idleLeft = stageGeo.idleLocalX - IDLE_CAPSULE_W / 2;
+      const idleTop = stageGeo.idleLocalY - IDLE_CAPSULE_H / 2;
+
+      // Smoothly morph capsule width, height, and position simultaneously
+      const wEase = easeOutCubic(Math.max(0, (morphT - 0.14) / 0.86));
+      pW = lerp(IDLE_CAPSULE_W, awakeW, wEase);
+
+      const effectiveAwakeH = Math.max(76, animPanelH);
+      pH = lerp(IDLE_CAPSULE_H, effectiveAwakeH, eMorph);
+
+      const targetAwakeTop = awakeBottom - effectiveAwakeH;
+      pLeft = lerp(idleLeft, awakeLeft, wEase);
+      pTop = lerp(idleTop, targetAwakeTop, eMorph);
+
+      const awakeRadius = effectiveAwakeH <= 84 ? 38 : 26;
+      pRadius = lerp(34, awakeRadius, eMorph);
+    }
+
+    gatePanel.style.left = pLeft.toFixed(1) + "px";
+    gatePanel.style.top = pTop.toFixed(1) + "px";
+    gatePanel.style.width = pW.toFixed(1) + "px";
+    gatePanel.style.height = pH.toFixed(1) + "px";
+    gatePanel.style.borderRadius = pRadius.toFixed(1) + "px";
+
+    // Advance DNA phase & interactive glow states
+    const pal = PALETTES[appState.config.tintPreset || 0] || PALETTES[0];
+    const speedSetting = animEnabled ? (appState.config.helixSpeed ?? 1) : 0;
+    const baseRate = appState.isStreaming ? 4.4 : (mode === "idle" ? 1.75 : 1.35);
+    phase += baseRate * dt * (speedSetting === 0 ? 0 : speedSetting === 2 ? 1.55 : 1.0);
+    isTypingGlow *= Math.pow(0.06, dt);
+    sendPulse *= Math.pow(0.08, dt);
+
+    drawMorphingHelix(pLeft, pTop, pW, pH, pRadius, morphT, pal);
+    requestAnimationFrame(renderFrame);
   }
 
-  function drawVerticalHelix(w, h, pal) {
-    const cx = w / 2;
-    const cy = h / 2;
-    const sizeScale = [0.85, 1.0, 1.12][appState.config.helixSize ?? 1] || 1.0;
-    const amp = 14.5 * sizeScale;
-    const span = (h - 38) * Math.min(1.0, sizeScale);
-    const steps = 64;
+  // Draws silky glowing 3D Bezier-like continuous ribbon strands (zero bead banding!)
+  function drawSilkyDoubleHelix(cx, cy, spanLen, amp, angleRad, alphaScale, pal) {
+    if (alphaScale <= 0.01) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angleRad);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
 
-    // Rungs first
-    for (let i = 4; i < steps - 4; i += 6) {
-      const t = i / steps;
-      const y = cy - span / 2 + t * span;
-      const a = phase + t * Math.PI * 3.1;
-      const x1 = cx + Math.sin(a) * amp;
-      const x2 = cx - Math.sin(a) * amp;
-      const depth = Math.abs(Math.cos(a));
+    const samples = 110;
+    const turns = Math.PI * 3.0;
+    const ptsA = [];
+    const ptsB = [];
+
+    for (let i = 0; i <= samples; i++) {
+      const u = i / samples;
+      const y = (u - 0.5) * spanLen;
+      const a = phase + u * turns;
+      // Soft taper at top/bottom tips
+      const tip = Math.sin(u * Math.PI);
+      const env = 0.72 + 0.28 * Math.pow(tip, 0.35);
+      const x = Math.sin(a) * amp * env;
+      const z = Math.cos(a);
+      ptsA.push({ x: x, y, z: z, tip });
+      ptsB.push({ x: -x, y, z: -z, tip });
+    }
+
+    // 1. Delicate glowing base-pair rungs
+    for (let i = 8; i <= samples - 8; i += 10) {
+      const p1 = ptsA[i];
+      const p2 = ptsB[i];
+      const depthFade = 0.14 + Math.abs(p1.z) * 0.16;
+      const grad = ctx.createLinearGradient(p1.x, p1.y, p2.x, p2.y);
+      grad.addColorStop(0, `${pal.glowD}${depthFade * alphaScale})`);
+      grad.addColorStop(0.5, `rgba(215,235,255,${(depthFade + 0.08) * alphaScale})`);
+      grad.addColorStop(1, `${pal.glowH}${depthFade * alphaScale})`);
       ctx.beginPath();
-      ctx.moveTo(x1, y);
-      ctx.lineTo(x2, y);
-      ctx.strokeStyle = `rgba(186, 224, 255, ${0.12 + depth * 0.16})`;
-      ctx.lineWidth = 1.2;
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
     }
 
-    // Two depth-shaded glowing strands
-    for (let s = 0; s < 2; s++) {
-      const sign = s === 0 ? 1 : -1;
-      const glowPrefix = s === 0 ? pal.glowD : pal.glowH;
-      for (let i = 0; i < steps; i++) {
-        const t = i / steps;
-        const y = cy - span / 2 + t * span;
-        const a = phase + t * Math.PI * 3.1;
-        const x = cx + sign * Math.sin(a) * amp;
-        const z = sign * Math.cos(a); // -1..1
-        const r = 1.7 + (z + 1) * 0.95;
-        const alpha = 0.36 + (z + 1) * 0.32;
+    // Helper: draw smooth depth-ordered ribbon segments (pass 0 = back, pass 1 = front)
+    function drawRibbonPass(pts, glowPrefix, frontPass) {
+      for (let i = 0; i < samples; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const zAvg = (p0.z + p1.z) * 0.5;
+        if (frontPass ? zAvg < 0 : zAvg >= 0) continue;
 
-        ctx.beginPath();
-        ctx.arc(x, y, r * 2.5, 0, Math.PI * 2);
-        ctx.fillStyle = `${glowPrefix}${alpha * 0.16})`;
-        ctx.fill();
+        const depth = (zAvg + 1) * 0.5; // 0 (far) .. 1 (near)
+        const edgeFade = Math.min(1, Math.min(i, samples - i) / 7);
+        const aBase = (0.28 + depth * 0.70) * edgeFade * alphaScale;
+        const wBody = 2.0 + depth * 2.8;
 
+        // Soft outer liquid bloom
         ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = `${glowPrefix}${alpha})`;
-        ctx.fill();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.strokeStyle = `${glowPrefix}${aBase * 0.22})`;
+        ctx.lineWidth = wBody * 2.55;
+        ctx.stroke();
+
+        // Main silky ribbon
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.strokeStyle = `${glowPrefix}${aBase * 0.92})`;
+        ctx.lineWidth = wBody;
+        ctx.stroke();
+
+        // Specular luminous glass core on front segments
+        if (frontPass && depth > 0.55) {
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.strokeStyle = `rgba(244, 252, 255, ${(depth - 0.5) * 0.85 * edgeFade * alphaScale})`;
+          ctx.lineWidth = wBody * 0.34;
+          ctx.stroke();
+        }
       }
     }
+
+    // Back segments first, then front segments for true 3D intertwining!
+    drawRibbonPass(ptsA, pal.glowD, false);
+    drawRibbonPass(ptsB, pal.glowH, false);
+    drawRibbonPass(ptsA, pal.glowD, true);
+    drawRibbonPass(ptsB, pal.glowH, true);
+
+    ctx.restore();
   }
 
-  function drawIntegratedStrands(w, h, pal) {
-    const barCenterY = h - 38;
-    const leftX = 14;
-    const braidEndX = 56;
-    const topY = 2.5;
-    const bottomY = h - 2.5;
+  function drawMorphingHelix(pLeft, pTop, pW, pH, pRadius, t, pal) {
+    const sizeScale = [0.88, 1.0, 1.1][appState.config.helixSize ?? 1] || 1.0;
 
-    // 1. Mini braided double-helix anchor in bottom-left
-    const braidSteps = 28;
-    for (let s = 0; s < 2; s++) {
-      const sign = s === 0 ? 1 : -1;
-      const glowPrefix = s === 0 ? pal.glowD : pal.glowH;
-      for (let i = 0; i <= braidSteps; i++) {
-        const t = i / braidSteps;
-        const x = leftX + t * (braidEndX - leftX);
-        const a = phase * 1.15 + t * Math.PI * 2.2;
-        const envelope = Math.sin(t * Math.PI);
-        const y = barCenterY + sign * Math.sin(a) * 9.5 * (0.45 + 0.55 * envelope);
-        const z = sign * Math.cos(a);
-        const alpha = 0.45 + (z + 1) * 0.27;
-        const r = 1.55 + (z + 1) * 0.65;
+    // 1. Rotating DNA Helix: smoothly transitions from vertical capsule center
+    //    -> 90° rotated compact braided anchor in bottom-left of the panel!
+    const rotProgress = easeInOutCubic(Math.min(1, t / 0.62));
+    const idleCx = pLeft + pW / 2;
+    const idleCy = pTop + pH / 2;
+    const anchorCx = pLeft + 35;
+    const anchorCy = pTop + pH - 38;
 
-        ctx.beginPath();
-        ctx.arc(x, y, r * 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = `${glowPrefix}${alpha * 0.16})`;
-        ctx.fill();
+    const dnaCx = lerp(idleCx, anchorCx, rotProgress);
+    const dnaCy = lerp(idleCy, anchorCy, rotProgress);
+    const dnaLen = lerp((IDLE_CAPSULE_H - 36) * sizeScale, 42, rotProgress);
+    const dnaAmp = lerp((14.5 + idleHover * 1.4) * sizeScale, 9.2, rotProgress);
+    const dnaAngle = rotProgress * (Math.PI / 2);
 
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = `${glowPrefix}${alpha})`;
-        ctx.fill();
-      }
-    }
+    drawSilkyDoubleHelix(dnaCx, dnaCy, dnaLen, dnaAmp, dnaAngle, 1.0, pal);
 
-    // 2. Top Digital Strand (mint-cyan) — gracefully arcs up to the top rim of the glass surface!
-    const digitalIntensity = appState.isStreaming ? 0.96 : (mode === "chat" ? 0.72 : 0.62);
-    const gradTop = ctx.createLinearGradient(0, 0, w, 0);
-    const flowOffset = (Math.sin(phase * 1.4) + 1) * 0.5;
-    gradTop.addColorStop(0, `${pal.glowD}0.15)`);
-    gradTop.addColorStop(Math.max(0.08, Math.min(0.92, flowOffset)), `${pal.glowD}${digitalIntensity})`);
-    gradTop.addColorStop(1, `${pal.glowD}0.18)`);
+    // 2. Uncoiling Top Digital Strand (mint-cyan) & Bottom Human Strand (lavender)
+    const uncoil = easeOutCubic(Math.max(0, (t - 0.24) / 0.76));
+    if (uncoil <= 0.01) return;
+
+    const xStart = pLeft + Math.max(22, pRadius * 0.85);
+    const xEndFull = pLeft + pW - Math.max(22, pRadius * 0.85);
+    const xCurEnd = lerp(xStart + 12, xEndFull, uncoil);
+    const topY = pTop + 1.8;
+    const botY = pTop + pH - 1.8;
+
+    // Top Digital Strand (mint-cyan) — rises seamlessly with Chat panel height!
+    const digitalIntensity = (appState.isStreaming ? 0.98 : (mode === "chat" ? 0.76 : 0.66)) * uncoil;
+    const flowD = (Math.sin(phase * 1.35) + 1) * 0.5;
+    const gradTop = ctx.createLinearGradient(xStart, topY, xCurEnd, topY);
+    gradTop.addColorStop(0, `${pal.glowD}${0.18 * uncoil})`);
+    gradTop.addColorStop(Math.max(0.08, Math.min(0.92, flowD)), `${pal.glowD}${digitalIntensity})`);
+    gradTop.addColorStop(1, `${pal.glowD}${0.18 * uncoil})`);
 
     ctx.save();
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(26, topY);
-    ctx.lineTo(w - 26, topY);
+    ctx.moveTo(xStart, topY);
+    ctx.lineTo(xCurEnd, topY);
     ctx.strokeStyle = gradTop;
     ctx.lineWidth = appState.isStreaming ? 2.6 : 2.0;
     ctx.shadowColor = pal.digital;
-    ctx.shadowBlur = appState.isStreaming ? 14 : 8;
+    ctx.shadowBlur = appState.isStreaming ? 14 : 9;
     ctx.stroke();
     ctx.restore();
 
-    // 3. Bottom Human Strand (lavender) — anchored along the bottom of the input bar!
-    const humanIntensity = Math.min(1.0, 0.52 + isTypingGlow * 0.42 + sendPulse * 0.48);
-    const gradBot = ctx.createLinearGradient(0, 0, w, 0);
-    const hFlow = (Math.cos(phase * 1.1) + 1) * 0.5;
-    gradBot.addColorStop(0, `${pal.glowH}0.24)`);
-    gradBot.addColorStop(Math.max(0.1, Math.min(0.9, hFlow)), `${pal.glowH}${humanIntensity})`);
-    gradBot.addColorStop(1, `${pal.glowH}0.16)`);
+    // Bottom Human Strand (lavender) — anchored along bottom of input bar!
+    const humanIntensity = Math.min(1.0, (0.56 + isTypingGlow * 0.42 + sendPulse * 0.48)) * uncoil;
+    const flowH = (Math.cos(phase * 1.05) + 1) * 0.5;
+    const gradBot = ctx.createLinearGradient(xStart, botY, xCurEnd, botY);
+    gradBot.addColorStop(0, `${pal.glowH}${0.22 * uncoil})`);
+    gradBot.addColorStop(Math.max(0.08, Math.min(0.92, flowH)), `${pal.glowH}${humanIntensity})`);
+    gradBot.addColorStop(1, `${pal.glowH}${0.16 * uncoil})`);
 
     ctx.save();
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(26, bottomY);
-    ctx.lineTo(w - 26, bottomY);
+    ctx.moveTo(xStart, botY);
+    ctx.lineTo(xCurEnd, botY);
     ctx.strokeStyle = gradBot;
-    ctx.lineWidth = 1.9 + isTypingGlow * 0.7;
+    ctx.lineWidth = 1.9 + isTypingGlow * 0.75;
     ctx.shadowColor = pal.human;
-    ctx.shadowBlur = 7 + isTypingGlow * 8;
+    ctx.shadowBlur = 8 + isTypingGlow * 9;
     ctx.stroke();
     ctx.restore();
   }
 
-  // Standalone Demo Host (allows interactive preview in any browser without WebView2)
+  // Standalone Demo Host
   function handleDemoHost(payload) {
     if (payload.action === "submitInput") {
       const q = payload.text || "";
@@ -845,8 +1011,7 @@
         `结合你资源库里的 **NotebookLM** 和 **PubMed**，建议按三步推进：\n` +
         `- 先用 10 分钟梳理本节核心概念框架\n` +
         `- 把疑惑点直接按 \`Alt+Shift+S\` 选文发给我拆解\n` +
-        `- 最后用费曼复述检验掌握程度\n\n` +
-        `> 想开始的话，直接输入「我想学习」我就能一键把资料和工具都准备好。`;
+        `- 最后用费曼复述检验掌握程度`;
       let pos = 0;
       const iv = setInterval(() => {
         const step = sample.slice(pos, pos + 6);
@@ -862,17 +1027,11 @@
     } else if (payload.action === "clearMessages") {
       appState.messages = [];
       renderMessages();
-      syncModeClassAndResize();
+      updateTargetHeight();
     }
   }
 
-  // Expose helper for standalone preview harness
-  window.HelixGateDemo = {
-    setMode,
-    onHostMessage,
-    getState: () => appState
-  };
-
+  window.HelixGateDemo = { requestWake, startSmoothCollapse, onHostMessage, getState: () => appState };
   sendToHost({ action: "ready" });
-  requestAnimationFrame(renderHelixFrame);
+  requestAnimationFrame(renderFrame);
 })();

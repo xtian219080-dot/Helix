@@ -23,6 +23,8 @@ public sealed class PulseEngine
     // App-Pair runtime tracker
     private readonly Dictionary<string, (uint CandidatePid, uint SeenPid, int Steps)> _pairTrackers = new();
 
+    private readonly List<WorkTrailItem> _recentTrail = new();
+
     public PulseSnapshot LastExternalSnapshot { get; private set; } = new();
 
     public void Reset()
@@ -34,7 +36,33 @@ public sealed class PulseEngine
         _windowTicks = 0;
         _steadyTicks = 0;
         _activeTicks = 0;
+        _recentTrail.Clear();
         LastExternalSnapshot = new PulseSnapshot();
+    }
+
+    private void RecordTrailItem(string appName, string title, DateTimeOffset nowUtc)
+    {
+        _recentTrail.RemoveAll(x => (nowUtc - x.LastSeenUtc).TotalMinutes > 10);
+        var existing = _recentTrail.FirstOrDefault(x =>
+            x.AppName.Equals(appName, StringComparison.OrdinalIgnoreCase) &&
+            x.WindowTitle.Equals(title, StringComparison.Ordinal));
+        if (existing is not null)
+        {
+            existing.Seconds += 1;
+            existing.LastSeenUtc = nowUtc;
+        }
+        else
+        {
+            _recentTrail.Add(new WorkTrailItem
+            {
+                AppName = appName,
+                WindowTitle = title,
+                Seconds = 1,
+                LastSeenUtc = nowUtc
+            });
+            if (_recentTrail.Count > 6)
+                _recentTrail.RemoveAt(0);
+        }
     }
 
     /// <summary>
@@ -103,11 +131,14 @@ public sealed class PulseEngine
         _steadyTicks = Math.Min(_steadyTicks + 1, 100_000);
         _activeTicks = Math.Min(_activeTicks + 1, 100_000);
 
-        // Always update pre-wake snapshot so Nexus knows what user was just doing before waking Helix!
+        string cleanApp = LinkCatalogService.CleanDisplayName(_currentAppPath);
+        RecordTrailItem(cleanApp, effectiveTitle, nowUtc);
+
+        // Always update pre-wake snapshot so Sense feeds current work as ambient invisible input!
         LastExternalSnapshot = new PulseSnapshot
         {
             AppPath = _currentAppPath,
-            AppName = LinkCatalogService.CleanDisplayName(_currentAppPath),
+            AppName = cleanApp,
             PreviousAppPath = _previousAppPath,
             PreviousAppName = string.IsNullOrEmpty(_previousAppPath) ? "" : LinkCatalogService.CleanDisplayName(_previousAppPath),
             WindowTitle = effectiveTitle,
@@ -115,7 +146,17 @@ public sealed class PulseEngine
             SteadySeconds = _steadyTicks * 4 / 5,
             SwitchCount = _switchCount,
             ActiveMinutes = _activeTicks / 75,
-            Valid = true
+            Valid = true,
+            RecentTrail = _recentTrail
+                .OrderByDescending(x => x.LastSeenUtc)
+                .Select(x => new WorkTrailItem
+                {
+                    AppName = x.AppName,
+                    WindowTitle = x.WindowTitle,
+                    Seconds = x.Seconds,
+                    LastSeenUtc = x.LastSeenUtc
+                })
+                .ToList()
         };
 
         // Check focus protection & quiet window

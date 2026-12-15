@@ -72,16 +72,16 @@ public static class NexusPromptBuilder
             }
         }
 
-        // Layer 4: Pulse Pre-Wake Environment Context (Automatic, no keyword matching!)
+        // Layer 4: Sense (Ambient Work Input — automatic, zero-friction, no keyword matching!)
         sb.AppendLine();
-        sb.AppendLine("【Pulse 唤醒前环境感知】");
+        sb.AppendLine("【Sense 无感工作输入（唤醒前环境脉络）】");
         if (!state.Config.AutoContextEnabled)
         {
-            sb.AppendLine("- 自动上下文注入已由用户在设置中关闭。");
+            sb.AppendLine("- 自动无感输入已由用户在设置中关闭。");
         }
         else if (!state.Config.PulseEnabled)
         {
-            sb.AppendLine("- 本地环境感知（Pulse）当前未开启。如果用户询问自己正在做什么，请如实说明感知未开启，并引导可在「··· 设置中心 → 感知」开启。");
+            sb.AppendLine("- 本地环境感知（Sense/Pulse）当前未开启。如果用户询问自己正在做什么，请如实说明感知未开启，并引导可在「··· 设置中心 → 感知」开启。");
         }
         else if (!state.Config.ShareActivityWithAi)
         {
@@ -90,8 +90,8 @@ public static class NexusPromptBuilder
         else if (preWakeSnapshot is not null && preWakeSnapshot.IsFresh(nowLocal.ToUniversalTime(), 300))
         {
             int ago = Math.Max(0, (int)(nowLocal.ToUniversalTime() - preWakeSnapshot.SampledAtUtc).TotalSeconds);
-            sb.AppendLine($"- 采样事实（唤醒 Helix 前约 {ago} 秒，仅代表唤醒前状态，非此刻屏幕全文）：");
-            sb.AppendLine($"  - 前台应用：{preWakeSnapshot.AppName}");
+            sb.AppendLine($"- 将以下唤醒前约 {ago} 秒内的真实工作脉络视为本轮对话的无感背景输入（注意：仅代表唤醒前采样事实，不含屏幕全文）：");
+            sb.AppendLine($"  - 当前/唤醒前应用：{preWakeSnapshot.AppName}");
             if (state.Config.WindowTitleEnabled && !string.IsNullOrWhiteSpace(preWakeSnapshot.WindowTitle))
                 sb.AppendLine($"  - 授权窗口标题：{preWakeSnapshot.WindowTitle}");
             else
@@ -102,6 +102,17 @@ public static class NexusPromptBuilder
                 sb.AppendLine($"  - 最近切换伙伴：{preWakeSnapshot.PreviousAppName}（近期往返切换约 {preWakeSnapshot.SwitchCount} 次）");
             if (preWakeSnapshot.ActiveMinutes > 0)
                 sb.AppendLine($"  - 本次连续活动时长：约 {preWakeSnapshot.ActiveMinutes} 分钟");
+            if (preWakeSnapshot.RecentTrail is { Count: > 1 })
+            {
+                sb.AppendLine("  - 最近 10 分钟工作轨迹：");
+                foreach (var item in preWakeSnapshot.RecentTrail.Take(5))
+                {
+                    string titlePart = state.Config.WindowTitleEnabled && !string.IsNullOrWhiteSpace(item.WindowTitle)
+                        ? $" — {item.WindowTitle}"
+                        : "";
+                    sb.AppendLine($"    · {item.AppName}{titlePart}（约 {Math.Max(1, item.Seconds)}s）");
+                }
+            }
         }
         else
         {

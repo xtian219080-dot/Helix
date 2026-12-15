@@ -1,71 +1,73 @@
-.gate-root {
+/* Full transparent stage: zero black corners, soft ambient floating shadow */
+.stage-backdrop {
   position: relative;
   width: 100%;
   height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  background: linear-gradient(155deg, var(--bg-glass-top), var(--bg-glass-bottom));
-  border-radius: 26px;
+  background: transparent;
   overflow: hidden;
-  border: 1px solid rgba(190, 220, 255, 0.13);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.gate-root.mode-idle {
-  border-radius: 34px;
-  cursor: pointer;
-}
-
-.gate-root.mode-input-compact {
-  border-radius: 38px;
-}
-
-/* Full-bleed DNA Strand Canvas overlay:
-   - In idle: upright rotating double helix
-   - In input: braided left anchor + top Digital Strand (mint-cyan) + bottom Human Strand (lavender)
-   - In chat: top Digital Strand lifts smoothly to top edge of chat, bottom Human Strand stays beneath input! */
+/* Full-stage 60fps DNA Double-Helix Canvas (handles vertical DNA, 90deg rotation,
+   uncoiling top Digital Strand & bottom Human Strand smoothly above/around the panel) */
 #helixCanvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 2;
+  z-index: 8;
 }
 
-/* Idle clickable / draggable overlay */
+/* The single continuous Liquid Glass surface — dynamically morphed at 60fps by gate.js */
+.gate-panel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: linear-gradient(155deg, var(--bg-glass-top), var(--bg-glass-bottom));
+  border-radius: 34px;
+  overflow: hidden;
+  border: 1px solid rgba(190, 222, 255, 0.16);
+  box-shadow:
+    0 12px 32px rgba(4, 9, 20, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  z-index: 4;
+  will-change: left, top, width, height, border-radius;
+}
+
+.gate-panel.is-idle {
+  cursor: pointer;
+}
+
+/* Idle clickable / draggable overlay inside panel */
 .idle-overlay {
   position: absolute;
   inset: 0;
-  z-index: 5;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-bottom: 10px;
+  z-index: 12;
   cursor: pointer;
 }
-.gate-root:not(.mode-idle) .idle-overlay {
+.gate-panel:not(.is-idle) .idle-overlay {
   display: none;
 }
 
-/* Subtle floating top-right utility icons in Chat mode (appear cleanly on hover) */
+/* Subtle floating top-right utility icons in Chat mode (fade cleanly on hover) */
 .chat-corner-tools {
   position: absolute;
   top: 10px;
   right: 12px;
-  z-index: 10;
-  display: none;
+  z-index: 14;
+  display: flex;
   align-items: center;
   gap: 4px;
-  opacity: 0.38;
-  transition: opacity 0.2s ease;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
 }
-.gate-root.mode-chat .chat-corner-tools {
-  display: flex;
+.gate-panel.is-chat .chat-corner-tools {
+  opacity: 0.42;
+  pointer-events: auto;
 }
-.gate-root.mode-chat:hover .chat-corner-tools,
+.gate-panel.is-chat:hover .chat-corner-tools,
 .chat-corner-tools:hover {
   opacity: 1;
 }
@@ -75,7 +77,7 @@
   height: 26px;
   border-radius: 50%;
   border: none;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
@@ -84,14 +86,14 @@
   transition: all 0.16s ease;
 }
 .mini-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
 }
 
-/* Unified Chat Area — shares the exact same glass surface, ZERO black rectangle */
+/* Unified Chat Stream — shares the exact same glass surface, smoothly fades in/out */
 .chat-stream {
   position: relative;
-  z-index: 4;
+  z-index: 5;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -99,9 +101,16 @@
   display: none;
   flex-direction: column;
   gap: 12px;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.26s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.gate-root.mode-chat .chat-stream {
+.gate-panel.is-chat .chat-stream {
   display: flex;
+}
+.gate-panel.chat-visible .chat-stream {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .chat-empty {
@@ -127,19 +136,15 @@
   align-items: flex-start;
   gap: 9px;
   max-width: 100%;
-  animation: bubbleRise 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: bubbleRise 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 @keyframes bubbleRise {
-  from { opacity: 0; transform: translateY(7px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.msg-row.user {
-  justify-content: flex-end;
-}
-.msg-row.assistant {
-  justify-content: flex-start;
-}
+.msg-row.user { justify-content: flex-end; }
+.msg-row.assistant { justify-content: flex-start; }
 
 .helix-avatar {
   width: 26px;
@@ -160,13 +165,8 @@
   max-width: 82%;
   min-width: 0;
 }
-.msg-row.user .msg-col {
-  align-items: flex-end;
-}
-.msg-row.assistant .msg-col {
-  align-items: flex-start;
-  max-width: 85%;
-}
+.msg-row.user .msg-col { align-items: flex-end; }
+.msg-row.assistant .msg-col { align-items: flex-start; max-width: 85%; }
 
 .bubble {
   padding: 9px 13px;
@@ -174,9 +174,7 @@
   line-height: 1.56;
   position: relative;
   word-wrap: break-word;
-  backdrop-filter: blur(12px);
 }
-
 .msg-row.user .bubble {
   background: var(--bubble-user);
   border: 1px solid var(--bubble-user-border);
@@ -184,7 +182,6 @@
   border-radius: 17px 17px 5px 17px;
   user-select: text;
 }
-
 .msg-row.assistant .bubble {
   background: var(--bubble-helix);
   border: 1px solid var(--bubble-helix-border);
@@ -242,9 +239,7 @@
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.msg-row:hover .msg-actions {
-  opacity: 1;
-}
+.msg-row:hover .msg-actions { opacity: 1; }
 .msg-act-btn {
   border: none;
   background: transparent;
@@ -281,7 +276,7 @@
   color: #f6c97a;
 }
 
-/* Inline Glass Drawer (replaces ugly Win32 MessageBoxW popups!) */
+/* Inline Glass Drawer */
 .inline-drawer {
   position: relative;
   z-index: 6;
@@ -293,11 +288,9 @@
   display: none;
   flex-direction: column;
   gap: 8px;
-  animation: bubbleRise 0.18s ease;
+  animation: bubbleRise 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.inline-drawer.open {
-  display: flex;
-}
+.inline-drawer.open { display: flex; }
 .inline-drawer-head {
   display: flex;
   align-items: center;
@@ -344,11 +337,9 @@
   display: none;
   flex-direction: column;
   gap: 8px;
-  animation: bubbleRise 0.16s ease;
+  animation: bubbleRise 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.plus-popover.open {
-  display: flex;
-}
+.plus-popover.open { display: flex; }
 .plus-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -366,20 +357,16 @@
   color: #dce7fa;
   font-size: 11.5px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.16s ease;
 }
 .plus-tile:hover {
   background: rgba(117, 243, 219, 0.12);
   border-color: rgba(117, 243, 219, 0.3);
   color: #fff;
+  transform: translateY(-1px);
 }
-.plus-url-row {
-  display: none;
-  gap: 6px;
-}
-.plus-url-row.open {
-  display: flex;
-}
+.plus-url-row { display: none; gap: 6px; }
+.plus-url-row.open { display: flex; }
 .plus-url-input {
   flex: 1;
   background: rgba(10, 15, 26, 0.7);
@@ -391,18 +378,16 @@
   outline: none;
 }
 
-/* Quote & Attachment Chips Strip above Input */
+/* Quote & Attachment Chips */
 .composer-extras {
   position: relative;
-  z-index: 5;
+  z-index: 6;
   padding: 0 16px 4px 16px;
   display: none;
   flex-direction: column;
   gap: 5px;
 }
-.composer-extras.has-items {
-  display: flex;
-}
+.composer-extras.has-items { display: flex; }
 .quote-bar {
   display: flex;
   align-items: center;
@@ -415,11 +400,7 @@
   padding: 4px 9px;
   border-radius: 0 8px 8px 0;
 }
-.chips-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
+.chips-row { display: flex; flex-wrap: wrap; gap: 5px; }
 .att-chip {
   display: inline-flex;
   align-items: center;
@@ -432,44 +413,33 @@
   color: #e2faf4;
   max-width: 195px;
 }
-.att-chip span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.att-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-chip button {
-  border: none;
-  background: transparent;
-  color: #9bb4cc;
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 1;
+  border: none; background: transparent; color: #9bb4cc; cursor: pointer; font-size: 12px; line-height: 1;
 }
-.att-chip button:hover {
-  color: #fff;
-}
+.att-chip button:hover { color: #fff; }
 
-/* Bottom Input Bar (shared seamlessly by Input mode & Chat mode) */
+/* Bottom Input Bar — fades & glides smoothly during morph */
 .input-bar {
   position: relative;
-  z-index: 6;
+  z-index: 9;
   min-height: 76px;
   padding: 10px 12px 10px 8px;
   display: flex;
   align-items: center;
   gap: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
 }
-.gate-root.mode-idle .input-bar,
-.gate-root.mode-idle .composer-extras,
-.gate-root.mode-idle .plus-popover,
-.gate-root.mode-idle .inline-drawer {
-  display: none !important;
+.gate-panel.ui-visible .input-bar {
+  opacity: 1;
+  pointer-events: auto;
 }
-.gate-root.mode-chat .input-bar {
+.gate-panel.is-chat .input-bar {
   border-top: 1px solid rgba(186, 218, 255, 0.08);
 }
 
-/* Left DNA Collapse / Drag Anchor */
 .dna-anchor {
   width: 54px;
   height: 54px;
@@ -485,8 +455,8 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: rgba(16, 24, 39, 0.86);
-  border: 1px solid rgba(117, 243, 219, 0.42);
+  background: rgba(16, 24, 39, 0.88);
+  border: 1px solid rgba(117, 243, 219, 0.44);
   color: #e6fffb;
   display: flex;
   align-items: center;
@@ -500,7 +470,6 @@
   transform: scale(1);
 }
 
-/* Clean Borderless Input */
 .prompt-input {
   flex: 1;
   min-width: 0;
@@ -516,11 +485,8 @@
   padding: 4px 2px;
   user-select: text;
 }
-.prompt-input::placeholder {
-  color: #7d92b0;
-}
+.prompt-input::placeholder { color: #7d92b0; }
 
-/* 3 Redefined Linear Icon Buttons: +, ..., ↑ */
 .bar-actions {
   display: flex;
   align-items: center;
@@ -554,7 +520,7 @@
   margin-left: 2px;
   background: linear-gradient(135deg, #86f2df, #b4a7ff);
   color: #101b30;
-  box-shadow: 0 2px 12px rgba(117, 243, 219, 0.25);
+  box-shadow: 0 2px 12px rgba(117, 243, 219, 0.26);
 }
 .bar-btn.send-btn:hover {
   filter: brightness(1.08);

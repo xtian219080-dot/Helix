@@ -8,10 +8,13 @@
         Topmost="True"
         ShowInTaskbar="False"
         ShowActivated="False"
-        Background="#131a29"
-        Width="372"
-        Height="164">
-    <Grid>
+        Background="Transparent"
+        Width="400"
+        Height="192">
+    <WindowChrome.WindowChrome>
+        <WindowChrome GlassFrameThickness="-1" CaptionHeight="0" ResizeBorderThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+    <Grid Background="Transparent">
         <wv2:WebView2 x:Name="WebView" DefaultBackgroundColor="Transparent" />
     </Grid>
 </Window>

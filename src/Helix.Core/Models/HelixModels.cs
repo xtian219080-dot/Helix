@@ -135,6 +135,14 @@ public sealed class ScenePrepRule
     public List<string> Tags { get; set; } = new();
 }
 
+public sealed class WorkTrailItem
+{
+    public string AppName { get; set; } = "";
+    public string WindowTitle { get; set; } = "";
+    public int Seconds { get; set; }
+    public DateTimeOffset LastSeenUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class PulseSnapshot
 {
     public string AppPath { get; set; } = "";
@@ -147,6 +155,7 @@ public sealed class PulseSnapshot
     public int SwitchCount { get; set; } = 0;
     public int ActiveMinutes { get; set; } = 0;
     public bool Valid { get; set; } = false;
+    public List<WorkTrailItem> RecentTrail { get; set; } = new();
 
     public bool IsFresh(DateTimeOffset now, int maxAgeSeconds = 300) =>
         Valid && !string.IsNullOrWhiteSpace(AppName) && (now - SampledAtUtc).TotalSeconds <= maxAgeSeconds;

@@ -1,9 +1,6 @@
 using System.Text.Json;
 using System.Windows;
-using System.Windows.Interop;
-using System.Windows.Media;
 using Helix.Core.Storage;
-using Helix.Desktop.Native;
 using Helix.Desktop.Services;
 using Microsoft.Web.WebView2.Core;
 using MessageBox = System.Windows.MessageBox;
@@ -14,7 +11,6 @@ public partial class SettingsWindow : Window
 {
     private readonly HelixAppController _controller;
     private readonly string _initialTab;
-    private IntPtr _hwnd;
     private bool _webReady;
 
     public SettingsWindow(HelixAppController controller, string initialTab = "general")
@@ -22,19 +18,14 @@ public partial class SettingsWindow : Window
         _controller = controller;
         _initialTab = initialTab;
         InitializeComponent();
-
         SourceInitialized += (_, _) =>
         {
-            _hwnd = new WindowInteropHelper(this).Handle;
-            Win32Interop.ApplyModernDwmStyle(_hwnd, tryAcrylic: true);
-            var dpi = VisualTreeHelper.GetDpi(this);
-            Win32Interop.ApplyRoundedRegion(
-                _hwnd,
-                (int)Math.Round(Width * dpi.DpiScaleX),
-                (int)Math.Round(Height * dpi.DpiScaleY),
-                (int)Math.Round(22 * dpi.DpiScaleX));
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            Helix.Desktop.Native.Win32Interop.EnableTransparentFramelessDwm(hwnd);
+            var src = System.Windows.Interop.HwndSource.FromHwnd(hwnd);
+            if (src?.CompositionTarget is not null)
+                src.CompositionTarget.BackgroundColor = System.Windows.Media.Colors.Transparent;
         };
-
         Loaded += OnLoaded;
     }
 

@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Interop;
-using System.Windows.Media;
+using Helix.Core;
 using Helix.Core.Storage;
 using Helix.Desktop.Native;
 using Helix.Desktop.Services;
@@ -19,18 +19,26 @@ public partial class GateWindow : Window
     private const int HotkeySelect = 2;
     private const int HotkeyQuick = 3;
 
+    private const double IdleW = 84;
+    private const double IdleH = 196;
+    private const double StageW = 500;
+    private const double StageH = 660;
+    private const double StagePadX = 16;
+    private const double StagePadBottom = 20;
+
     private readonly HelixAppController _controller;
     private NotifyIcon? _tray;
     private HwndSource? _hwndSource;
     private IntPtr _hwnd;
     private bool _webReady;
-    private string _currentMode = "idle";
+    private bool _isAwakeStage;
     private bool _fullscreenHidden;
     private bool _suppressDeactivateCollapse;
 
-    // Anchor represents the resting center of the vertical DNA helix (DIPs)
+    // Resting center of the vertical DNA double helix (DIPs)
     private double _anchorCenterX;
     private double _anchorCenterY;
+    private bool _stageAnchorOnRight = true;
 
     public GateWindow(HelixAppController controller)
     {
@@ -39,14 +47,13 @@ public partial class GateWindow : Window
 
         var work = SystemParameters.WorkArea;
         _anchorCenterX = controller.State.Config.AnchorX > 0
-            ? Helix.Core.Compat.Clamp(controller.State.Config.AnchorX, work.Left + 44, work.Right - 44)
-            : work.Right - 46;
+            ? Compat.Clamp(controller.State.Config.AnchorX, work.Left + 44, work.Right - 44)
+            : work.Right - 48;
         _anchorCenterY = controller.State.Config.AnchorY > 0
-            ? Helix.Core.Compat.Clamp(controller.State.Config.AnchorY, work.Top + 96, work.Bottom - 96)
+            ? Compat.Clamp(controller.State.Config.AnchorY, work.Top + 100, work.Bottom - 100)
             : work.Top + work.Height / 2.0;
 
-        Left = _anchorCenterX - Width / 2.0;
-        Top = _anchorCenterY - Height / 2.0;
+        PositionIdleCompact();
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -55,6 +62,15 @@ public partial class GateWindow : Window
         DragOver += (_, e) => { e.Effects = System.Windows.DragDropEffects.Copy; e.Handled = true; };
 
         InitializeTray();
+    }
+
+    private void PositionIdleCompact()
+    {
+        var work = SystemParameters.WorkArea;
+        Width = IdleW;
+        Height = IdleH;
+        Left = Compat.Clamp(_anchorCenterX - IdleW / 2.0, work.Left + 4, work.Right - IdleW - 4);
+        Top = Compat.Clamp(_anchorCenterY - IdleH / 2.0, work.Top + 4, work.Bottom - IdleH - 4);
     }
 
     private void InitializeTray()
@@ -106,16 +122,16 @@ public partial class GateWindow : Window
         _hwnd = new WindowInteropHelper(this).Handle;
         int ex = Win32Interop.GetWindowLongW(_hwnd, Win32Interop.GWL_EXSTYLE);
         Win32Interop.SetWindowLongW(_hwnd, Win32Interop.GWL_EXSTYLE, ex | Win32Interop.WS_EX_TOOLWINDOW);
-        Win32Interop.ApplyModernDwmStyle(_hwnd, tryAcrylic: true);
+        Win32Interop.EnableTransparentFramelessDwm(_hwnd);
 
         _hwndSource = HwndSource.FromHwnd(_hwnd);
+        if (_hwndSource?.CompositionTarget is not null)
+            _hwndSource.CompositionTarget.BackgroundColor = System.Windows.Media.Colors.Transparent;
         _hwndSource?.AddHook(WndProc);
 
         Win32Interop.RegisterHotKey(_hwnd, HotkeyWake, Win32Interop.MOD_ALT | Win32Interop.MOD_SHIFT | Win32Interop.MOD_NOREPEAT, 'H');
         Win32Interop.RegisterHotKey(_hwnd, HotkeySelect, Win32Interop.MOD_ALT | Win32Interop.MOD_SHIFT | Win32Interop.MOD_NOREPEAT, 'S');
         Win32Interop.RegisterHotKey(_hwnd, HotkeyQuick, Win32Interop.MOD_ALT | Win32Interop.MOD_SHIFT | Win32Interop.MOD_NOREPEAT, 'Q');
-
-        UpdateRoundedShape(34);
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -163,7 +179,7 @@ public partial class GateWindow : Window
             int id = wParam.ToInt32();
             if (id == HotkeyWake || id == HotkeyQuick)
             {
-                if (_currentMode == "idle") WakeAndOpenInput();
+                if (!_isAwakeStage) WakeAndOpenInput();
                 else CollapseToIdle();
                 handled = true;
             }
@@ -178,7 +194,6 @@ public partial class GateWindow : Window
 
     private async Task CaptureSelectionAndWakeAsync()
     {
-        // Non-destructive Ctrl+C copy with backup/restore so Alt+Shift+S works across browsers, PDFs, and editors
         string? backup = null;
         try { if (System.Windows.Clipboard.ContainsText()) backup = System.Windows.Clipboard.GetText(); } catch { }
 
@@ -217,7 +232,7 @@ public partial class GateWindow : Window
     private void OnDeactivated(object? sender, EventArgs e)
     {
         if (_suppressDeactivateCollapse) return;
-        if (_currentMode != "idle" && _controller.State.Config.ClickOutsideCollapse)
+        if (_isAwakeStage && _controller.State.Config.ClickOutsideCollapse)
         {
             CollapseToIdle();
         }
@@ -237,44 +252,97 @@ public partial class GateWindow : Window
         }
     }
 
-    public void WakeAndOpenInput()
+    public void PrepareAwakeStage(string targetMode = "input", string prefill = "")
     {
         if (_fullscreenHidden) SetFullscreenHidden(false);
-        Show();
-        Activate();
-        PostToWeb(new { type = "command", command = "wakeInput" });
+        var work = SystemParameters.WorkArea;
+        double stageH = Math.Min(StageH, Math.Max(420, work.Height - 16));
+
+        _stageAnchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
+
+        double stageLeft = _stageAnchorOnRight
+            ? Compat.Clamp(_anchorCenterX + 34 + StagePadX - StageW, work.Left, work.Right - StageW)
+            : Compat.Clamp(_anchorCenterX - 34 - StagePadX, work.Left, work.Right - StageW);
+
+        double barCenterY = Compat.Clamp(_anchorCenterY, work.Top + 140, work.Bottom - 58);
+        double stageTop = Compat.Clamp(barCenterY + 38 + StagePadBottom - stageH, work.Top, work.Bottom - stageH);
+
+        double idleLocalX = _anchorCenterX - stageLeft;
+        double idleLocalY = _anchorCenterY - stageTop;
+
+        _suppressDeactivateCollapse = true;
+        try
+        {
+            _isAwakeStage = true;
+            _controller.SetGateExpanded(true);
+            Left = stageLeft;
+            Top = stageTop;
+            Width = StageW;
+            Height = stageH;
+            Show();
+            Activate();
+        }
+        finally
+        {
+            _suppressDeactivateCollapse = false;
+        }
+
+        PostToWeb(new
+        {
+            type = "stageReady",
+            targetMode,
+            prefill,
+            idleLocalX,
+            idleLocalY,
+            anchorOnRight = _stageAnchorOnRight,
+            stageWidth = StageW,
+            stageHeight = stageH
+        });
     }
 
-    public void WakeAndOpenChat(string prefill = "")
+    public void ShrinkToIdleCompact()
     {
-        if (_fullscreenHidden) SetFullscreenHidden(false);
-        Show();
-        Activate();
-        PostToWeb(new { type = "command", command = "wakeChat", prefill });
+        _isAwakeStage = false;
+        _controller.SetGateExpanded(false);
+        PositionIdleCompact();
     }
+
+    public void WakeAndOpenInput() => PrepareAwakeStage("input", "");
+
+    public void WakeAndOpenChat(string prefill = "") => PrepareAwakeStage("chat", prefill);
 
     public void CollapseToIdle()
     {
+        if (!_isAwakeStage) return;
         PostToWeb(new { type = "command", command = "collapse" });
+    }
+
+    public void ApplyGateMode(string mode, int requestedHeight)
+    {
+        if (mode == "idle")
+            ShrinkToIdleCompact();
+        else if (!_isAwakeStage)
+            PrepareAwakeStage(mode, "");
     }
 
     public void SetFullscreenHidden(bool hidden)
     {
         if (_fullscreenHidden == hidden) return;
         _fullscreenHidden = hidden;
-        if (hidden && _currentMode == "idle") Hide();
+        if (hidden && !_isAwakeStage) Hide();
         else if (!hidden) Show();
     }
 
     public void ResetPositionToRightCenter()
     {
         var work = SystemParameters.WorkArea;
-        _anchorCenterX = work.Right - 46;
+        _anchorCenterX = work.Right - 48;
         _anchorCenterY = work.Top + work.Height / 2.0;
         _controller.State.Config.AnchorX = _anchorCenterX;
         _controller.State.Config.AnchorY = _anchorCenterY;
         _controller.SaveState();
-        ApplyGateMode(_currentMode, (int)Height);
+        if (!_isAwakeStage) PositionIdleCompact();
+        else PrepareAwakeStage("input", "");
         Show();
     }
 
@@ -284,16 +352,18 @@ public partial class GateWindow : Window
         try
         {
             DragMove();
-            // Save updated anchor position
-            if (_currentMode == "idle")
+            var work = SystemParameters.WorkArea;
+            if (!_isAwakeStage)
             {
-                _anchorCenterX = Left + Width / 2.0;
-                _anchorCenterY = Top + Height / 2.0;
+                _anchorCenterX = Compat.Clamp(Left + Width / 2.0, work.Left + 44, work.Right - 44);
+                _anchorCenterY = Compat.Clamp(Top + Height / 2.0, work.Top + 100, work.Bottom - 100);
             }
             else
             {
-                _anchorCenterX = Left + Width - 34;
-                _anchorCenterY = Top + Height - 38;
+                _anchorCenterX = _stageAnchorOnRight
+                    ? Compat.Clamp(Left + StageW - StagePadX - 34, work.Left + 44, work.Right - 44)
+                    : Compat.Clamp(Left + StagePadX + 34, work.Left + 44, work.Right - 44);
+                _anchorCenterY = Compat.Clamp(Top + Height - StagePadBottom - 38, work.Top + 100, work.Bottom - 100);
             }
             _controller.State.Config.AnchorX = _anchorCenterX;
             _controller.State.Config.AnchorY = _anchorCenterY;
@@ -301,73 +371,6 @@ public partial class GateWindow : Window
         }
         catch { }
         finally { _suppressDeactivateCollapse = false; }
-    }
-
-    public void ApplyGateMode(string mode, int requestedHeight)
-    {
-        _currentMode = mode;
-        var work = SystemParameters.WorkArea;
-
-        double targetW;
-        double targetH;
-        int radiusDip;
-
-        if (mode == "idle")
-        {
-            targetW = 68;
-            targetH = 178;
-            radiusDip = 34;
-        }
-        else if (mode == "input")
-        {
-            targetW = 468;
-            targetH = Helix.Core.Compat.Clamp(requestedHeight, 76, 320);
-            radiusDip = targetH <= 84 ? 38 : 26;
-        }
-        else // chat
-        {
-            targetW = 468;
-            targetH = Helix.Core.Compat.Clamp(requestedHeight, 260, Math.Min(640, work.Height - 48));
-            radiusDip = 26;
-        }
-
-        double newLeft;
-        double newTop;
-
-        if (mode == "idle")
-        {
-            newLeft = Helix.Core.Compat.Clamp(_anchorCenterX - targetW / 2.0, work.Left + 8, work.Right - targetW - 8);
-            newTop = Helix.Core.Compat.Clamp(_anchorCenterY - targetH / 2.0, work.Top + 8, work.Bottom - targetH - 8);
-        }
-        else
-        {
-            // Expand smoothly toward the screen center horizontally, and grow UPWARD keeping bottom input bar anchored!
-            bool anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
-            newLeft = anchorOnRight
-                ? Helix.Core.Compat.Clamp(_anchorCenterX + 34 - targetW, work.Left + 12, work.Right - targetW - 12)
-                : Helix.Core.Compat.Clamp(_anchorCenterX - 34, work.Left + 12, work.Right - targetW - 12);
-
-            double barBottomY = Helix.Core.Compat.Clamp(_anchorCenterY + 38, work.Top + 120, work.Bottom - 16);
-            newTop = Helix.Core.Compat.Clamp(barBottomY - targetH, work.Top + 12, work.Bottom - targetH - 12);
-        }
-
-        Width = targetW;
-        Height = targetH;
-        Left = newLeft;
-        Top = newTop;
-
-        UpdateRoundedShape(radiusDip);
-        if (mode != "idle") Activate();
-    }
-
-    private void UpdateRoundedShape(int radiusDip)
-    {
-        if (_hwnd == IntPtr.Zero) return;
-        var dpi = VisualTreeHelper.GetDpi(this);
-        int pw = (int)Math.Round(Width * dpi.DpiScaleX);
-        int ph = (int)Math.Round(Height * dpi.DpiScaleY);
-        int pr = (int)Math.Round(radiusDip * dpi.DpiScaleX);
-        Win32Interop.ApplyRoundedRegion(_hwnd, pw, ph, pr);
     }
 
     public void PostToWeb(object payload)

@@ -6,10 +6,13 @@
         WindowStyle="None"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
-        Background="#101624"
-        Width="880"
-        Height="610">
-    <Grid>
+        Background="Transparent"
+        Width="916"
+        Height="646">
+    <WindowChrome.WindowChrome>
+        <WindowChrome GlassFrameThickness="-1" CaptionHeight="0" ResizeBorderThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+    <Grid Background="Transparent">
         <wv2:WebView2 x:Name="WebView" DefaultBackgroundColor="Transparent" />
     </Grid>
 </Window>
