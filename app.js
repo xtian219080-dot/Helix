@@ -1,0 +1,6 @@
+$("manage").onclick=()=>$("plugins").showModal()
+$("welcome").checked=load("hx.welcome",true)
+$("welcome").onchange=()=>persist("hx.welcome",$("welcome").checked)
+syncDesk()
+drawDesk()
+if($("welcome").checked)openDaily()
