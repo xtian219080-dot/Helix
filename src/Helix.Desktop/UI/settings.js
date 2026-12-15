@@ -618,7 +618,9 @@
       if (!msg) return;
       if (msg.type === "state") {
         state = { ...state, ...msg.payload };
-        renderContent();
+        const ae = document.activeElement;
+        const editingText = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA") && ae.type !== "checkbox";
+        if (!editingText) renderContent();
       } else if (msg.type === "selectTab") {
         activeTab = msg.tab || "general";
         renderSidebar();

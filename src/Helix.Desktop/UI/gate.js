@@ -60,13 +60,13 @@
   let animPanelH = 178;
   let targetPanelH = 178;
 
-  // Stage geometry sent from GateWindow so idle -> awake has 0.0px jump!
+  // Edge-locked geometry so Idle (84x202) <-> Awake (484x620) NEVER shifts by even 1px!
   let stageGeo = {
-    idleLocalX: 42,
-    idleLocalY: 98,
     anchorOnRight: true,
-    stageWidth: 500,
-    stageHeight: 660
+    idleSidePad: 8,
+    idleBottomPad: 12,
+    awakeSidePad: 8,
+    awakeBottomPad: 12
   };
 
   let isTypingGlow = 0;
@@ -80,8 +80,8 @@
   const IDLE_CAPSULE_W = 68;
   const IDLE_CAPSULE_H = 178;
   const AWAKE_PANEL_W = 468;
-  const STAGE_PAD_X = 16;
-  const STAGE_PAD_BOTTOM = 20;
+  const STAGE_PAD_X = 8;
+  const STAGE_PAD_BOTTOM = 12;
 
   function sendToHost(payload) {
     if (isNative) window.chrome.webview.postMessage(payload);
@@ -119,8 +119,8 @@
       h += (lines - 1) * 20;
       return Math.min(340, h);
     }
-    const maxH = Math.max(360, (stageBackdrop.clientHeight || 660) - STAGE_PAD_BOTTOM - 18);
-    if (chatExpandedTall) return Math.min(590, maxH);
+    const maxH = Math.max(360, (stageBackdrop.clientHeight || 620) - STAGE_PAD_BOTTOM - 16);
+    if (chatExpandedTall) return Math.min(580, maxH);
     const msgCount = appState.messages.length;
     const totalChars = appState.messages.reduce((acc, m) => acc + (m.content?.length || 0), 0);
     let h = 300 + Math.min(250, msgCount * 38 + Math.floor(totalChars / 18));
@@ -146,18 +146,15 @@
     if (isNative) {
       sendToHost({ action: "requestWakeStage", mode: targetMode });
     } else {
-      // Standalone browser preview: stage is always full viewport
-      const sw = stageBackdrop.clientWidth || 500;
-      const sh = stageBackdrop.clientHeight || 660;
       onHostMessage({
         type: "stageReady",
         targetMode,
         prefill,
-        idleLocalX: sw - STAGE_PAD_X - IDLE_CAPSULE_W / 2,
-        idleLocalY: sh - STAGE_PAD_BOTTOM - 38,
         anchorOnRight: true,
-        stageWidth: sw,
-        stageHeight: sh
+        idleSidePad: 8,
+        idleBottomPad: 12,
+        awakeSidePad: 8,
+        awakeBottomPad: 12
       });
     }
   }
@@ -233,68 +230,127 @@
     }
   }
 
+  const seenMsgIds = new Set();
+  let pendingStreamId = null;
+  let streamRafScheduled = false;
+  let lastPanelCssKey = "";
+
+  function buildMessageInnerHtml(m, isLastAssistant) {
+    const isUser = m.role === "user";
+    const streamingHere = isLastAssistant && appState.isStreaming;
+
+    let attsHtml = "";
+    if (m.attachments && m.attachments.length > 0) {
+      attsHtml = `<div class="bubble-atts">` + m.attachments.map((a) => {
+        if (a.base64ImageData) {
+          return `<img class="bubble-att-img" src="data:${a.mimeType || "image/png"};base64,${a.base64ImageData}" alt="${HelixMarkdown.escapeHtml(a.label)}" />`;
+        }
+        return `<span class="bubble-att-chip">📎 ${HelixMarkdown.escapeHtml(a.label)}</span>`;
+      }).join("") + `</div>`;
+    }
+
+    const quoteHtml = m.quotedText
+      ? `<div class="bubble-quote">${HelixMarkdown.escapeHtml(m.quotedText.slice(0, 90))}</div>`
+      : "";
+
+    const bodyHtml = isUser
+      ? `<div class="md-body">${HelixMarkdown.escapeHtml(m.content).replace(/\n/g, "<br>")}</div>`
+      : `<div class="md-body">${HelixMarkdown.render(m.content || (streamingHere ? "" : "…"))}${streamingHere ? '<span class="stream-cursor"></span>' : ""}</div>`;
+
+    const interruptedHtml = m.interrupted
+      ? `<div class="interrupted-tag">响应中断，已保留以上内容</div>`
+      : "";
+
+    const avatarHtml = isUser ? "" :
+      `<div class="helix-avatar" title="Helix">` +
+      `<svg width="15" height="15" viewBox="0 0 24 24" fill="none">` +
+      `<path d="M7 3c0 5 10 5 10 9s-10 4-10 9" stroke="#75f3db" stroke-width="2.2" stroke-linecap="round"/>` +
+      `<path d="M17 3c0 5-10 5-10 9s10 4 10 9" stroke="#bca2ff" stroke-width="2.2" stroke-linecap="round"/>` +
+      `</svg></div>`;
+
+    const rawEncoded = encodeURIComponent(m.content || "");
+    const actionsHtml =
+      `<div class="msg-actions">` +
+      `<button class="msg-act-btn" data-copy-msg="${rawEncoded}">复制</button>` +
+      `<button class="msg-act-btn" data-quote-msg="${rawEncoded}">引用</button>` +
+      (isLastAssistant && !appState.isStreaming ? `<button class="msg-act-btn" data-regen="1">重新生成</button>` : "") +
+      `</div>`;
+
+    const badgeHtml = m.contextBadge ? `<span class="msg-badge">${HelixMarkdown.escapeHtml(m.contextBadge)}</span>` : "";
+
+    return avatarHtml +
+      `<div class="msg-col">` +
+      `<div class="bubble">${quoteHtml}${attsHtml}${bodyHtml}${interruptedHtml}</div>` +
+      `<div class="msg-meta">${badgeHtml}${actionsHtml}</div>` +
+      `</div>`;
+  }
+
   function renderMessages() {
     const msgs = appState.messages || [];
     if (msgs.length === 0) {
-      chatStream.innerHTML =
-        `<div class="chat-empty">` +
-        `<div class="chat-empty-title">你好，我是 Helix</div>` +
-        `<div class="chat-empty-sub">直接告诉我你想做什么，或拖拽文件、截图、网页进来</div>` +
-        `</div>`;
+      seenMsgIds.clear();
+      if (!chatStream.querySelector(".chat-empty")) {
+        chatStream.innerHTML =
+          `<div class="chat-empty">` +
+          `<div class="chat-empty-title">你好，我是 Helix</div>` +
+          `<div class="chat-empty-sub">直接告诉我你想做什么，或拖拽文件、截图、网页进来</div>` +
+          `</div>`;
+      }
       return;
     }
 
-    chatStream.innerHTML = msgs.map((m, idx) => {
+    const emptyEl = chatStream.querySelector(".chat-empty");
+    if (emptyEl) emptyEl.remove();
+
+    const validIds = new Set(msgs.map((m) => m.id));
+    Array.from(chatStream.children).forEach((el) => {
+      if (!validIds.has(el.dataset.msgId)) el.remove();
+    });
+
+    msgs.forEach((m, idx) => {
       const isUser = m.role === "user";
       const isLastAssistant = !isUser && idx === msgs.length - 1;
-      const streamingHere = isLastAssistant && appState.isStreaming;
+      let row = chatStream.querySelector(`[data-msg-id="${CSS.escape(m.id)}"]`);
+      const nextSignature = `${m.content || ""}|${m.interrupted ? 1 : 0}|${isLastAssistant && appState.isStreaming ? 1 : 0}|${isLastAssistant ? 1 : 0}`;
 
-      let attsHtml = "";
-      if (m.attachments && m.attachments.length > 0) {
-        attsHtml = `<div class="bubble-atts">` + m.attachments.map((a) => {
-          if (a.base64ImageData) {
-            return `<img class="bubble-att-img" src="data:${a.mimeType || "image/png"};base64,${a.base64ImageData}" alt="${HelixMarkdown.escapeHtml(a.label)}" />`;
-          }
-          return `<span class="bubble-att-chip">📎 ${HelixMarkdown.escapeHtml(a.label)}</span>`;
-        }).join("") + `</div>`;
+      if (!row) {
+        row = document.createElement("div");
+        const isFirstAppearance = !seenMsgIds.has(m.id);
+        seenMsgIds.add(m.id);
+        row.className = `msg-row ${isUser ? "user" : "assistant"}${isFirstAppearance ? " is-new" : ""}`;
+        row.dataset.msgId = m.id;
+        row.dataset.sig = nextSignature;
+        row.innerHTML = buildMessageInnerHtml(m, isLastAssistant);
+        chatStream.appendChild(row);
+      } else if (row.dataset.sig !== nextSignature) {
+        row.dataset.sig = nextSignature;
+        row.innerHTML = buildMessageInnerHtml(m, isLastAssistant);
       }
+    });
+  }
 
-      const quoteHtml = m.quotedText
-        ? `<div class="bubble-quote">${HelixMarkdown.escapeHtml(m.quotedText.slice(0, 90))}</div>`
-        : "";
+  function flushStreamingBubble() {
+    streamRafScheduled = false;
+    const id = pendingStreamId;
+    if (!id) return;
+    pendingStreamId = null;
 
-      const bodyHtml = isUser
-        ? `<div class="md-body">${HelixMarkdown.escapeHtml(m.content).replace(/\n/g, "<br>")}</div>`
-        : `<div class="md-body">${HelixMarkdown.render(m.content || (streamingHere ? "" : "…"))}${streamingHere ? '<span class="stream-cursor"></span>' : ""}</div>`;
+    const target = appState.messages.find((m) => m.id === id);
+    if (!target) return;
 
-      const interruptedHtml = m.interrupted
-        ? `<div class="interrupted-tag">响应中断，已保留以上内容</div>`
-        : "";
-
-      const avatarHtml = isUser ? "" :
-        `<div class="helix-avatar" title="Helix">` +
-        `<svg width="15" height="15" viewBox="0 0 24 24" fill="none">` +
-        `<path d="M7 3c0 5 10 5 10 9s-10 4-10 9" stroke="#75f3db" stroke-width="2.2" stroke-linecap="round"/>` +
-        `<path d="M17 3c0 5-10 5-10 9s10 4 10 9" stroke="#bca2ff" stroke-width="2.2" stroke-linecap="round"/>` +
-        `</svg></div>`;
-
-      const rawEncoded = encodeURIComponent(m.content || "");
-      const actionsHtml =
-        `<div class="msg-actions">` +
-        `<button class="msg-act-btn" data-copy-msg="${rawEncoded}">复制</button>` +
-        `<button class="msg-act-btn" data-quote-msg="${rawEncoded}">引用</button>` +
-        (isLastAssistant && !appState.isStreaming ? `<button class="msg-act-btn" data-regen="1">重新生成</button>` : "") +
-        `</div>`;
-
-      const badgeHtml = m.contextBadge ? `<span class="msg-badge">${HelixMarkdown.escapeHtml(m.contextBadge)}</span>` : "";
-
-      return `<div class="msg-row ${isUser ? "user" : "assistant"}" data-msg-id="${m.id}">` +
-        avatarHtml +
-        `<div class="msg-col">` +
-        `<div class="bubble">${quoteHtml}${attsHtml}${bodyHtml}${interruptedHtml}</div>` +
-        `<div class="msg-meta">${badgeHtml}${actionsHtml}</div>` +
-        `</div></div>`;
-    }).join("");
+    const row = chatStream.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
+    if (!row) {
+      renderMessages();
+      scrollToBottom();
+      return;
+    }
+    const mdEl = row.querySelector(".md-body");
+    if (mdEl) {
+      mdEl.innerHTML = HelixMarkdown.render(target.content || "") + '<span class="stream-cursor"></span>';
+      row.dataset.sig = `${target.content || ""}|0|1|1`;
+    }
+    updateTargetHeight();
+    chatStream.scrollTop = chatStream.scrollHeight;
   }
 
   function scrollToBottom() {
@@ -355,15 +411,18 @@
     }
   });
 
+  let dnaDragged = false;
   idleOverlay.addEventListener("mouseenter", () => (idleHover = 1));
   idleOverlay.addEventListener("mouseleave", () => (idleHover = 0));
   idleOverlay.addEventListener("mousedown", (e) => {
+    dnaDragged = false;
     dragStart = { x: e.screenX, y: e.screenY, moved: false };
   });
   window.addEventListener("mousemove", (e) => {
     if (!dragStart) return;
     if (Math.hypot(e.screenX - dragStart.x, e.screenY - dragStart.y) > 6) {
       dragStart.moved = true;
+      dnaDragged = true;
       dragStart = null;
       sendToHost({ action: "startDrag" });
     }
@@ -376,9 +435,11 @@
   });
 
   dnaAnchor.addEventListener("mousedown", (e) => {
+    dnaDragged = false;
     dragStart = { x: e.screenX, y: e.screenY, moved: false };
   });
   dnaAnchor.addEventListener("click", () => {
+    if (dnaDragged) { dnaDragged = false; return; }
     if (mode !== "idle") startSmoothCollapse();
   });
 
@@ -589,14 +650,22 @@
         if (mode === "chat") renderMessages();
         break;
 
+      case "anchorSide":
+        stageGeo.anchorOnRight = msg.anchorOnRight !== false;
+        stageGeo.idleSidePad = msg.padX ?? 8;
+        stageGeo.idleBottomPad = msg.padBottom ?? 12;
+        stageGeo.awakeSidePad = msg.padX ?? 8;
+        stageGeo.awakeBottomPad = msg.padBottom ?? 12;
+        break;
+
       case "stageReady":
         stageActive = true;
         stageGeo = {
-          idleLocalX: msg.idleLocalX,
-          idleLocalY: msg.idleLocalY,
           anchorOnRight: msg.anchorOnRight !== false,
-          stageWidth: msg.stageWidth || 500,
-          stageHeight: msg.stageHeight || 660
+          idleSidePad: msg.idleSidePad ?? 8,
+          idleBottomPad: msg.idleBottomPad ?? 12,
+          awakeSidePad: msg.awakeSidePad ?? 8,
+          awakeBottomPad: msg.awakeBottomPad ?? 12
         };
         morphT = 0;
         animPanelH = IDLE_CAPSULE_H;
@@ -641,9 +710,11 @@
         const target = appState.messages.find((m) => m.id === msg.id);
         if (target) {
           target.content += msg.delta;
-          renderMessages();
-          updateTargetHeight();
-          scrollToBottom();
+          pendingStreamId = msg.id;
+          if (!streamRafScheduled) {
+            streamRafScheduled = true;
+            requestAnimationFrame(flushStreamingBubble);
+          }
         }
         break;
       }
@@ -764,47 +835,41 @@
       if (isNative) sendToHost({ action: "finishCollapse" });
     }
 
-    // Compute live panel geometry (Left, Top, Width, Height, BorderRadius)
-    let pLeft, pTop, pW, pH, pRadius;
-    if (!stageActive && morphT <= 0.001) {
-      // Compact idle window (84x196) or standalone idle center
-      pW = IDLE_CAPSULE_W;
-      pH = IDLE_CAPSULE_H;
-      pLeft = (sw - pW) / 2;
-      pTop = (sh - pH) / 2;
-      pRadius = 34;
-    } else {
-      const eMorph = easeInOutCubic(morphT);
-      const awakeW = Math.min(AWAKE_PANEL_W, sw - STAGE_PAD_X * 2);
-      const awakeLeft = stageGeo.anchorOnRight
-        ? sw - STAGE_PAD_X - awakeW
-        : STAGE_PAD_X;
-      const awakeBottom = sh - STAGE_PAD_BOTTOM;
+    // Compute live panel geometry anchored strictly to the resting side & bottom edge!
+    // Even if a resize frame arrives before/after stageReady, the capsule stays at the EXACT same pixel!
+    const eMorph = easeInOutCubic(morphT);
+    const wEase = easeOutCubic(Math.max(0, (morphT - 0.10) / 0.90));
+    const awakeW = Math.min(AWAKE_PANEL_W, Math.max(IDLE_CAPSULE_W, sw - STAGE_PAD_X * 2));
+    const pW = lerp(IDLE_CAPSULE_W, awakeW, wEase);
 
-      // Idle capsule start rect inside the stage (matches exact desktop position!)
-      const idleLeft = stageGeo.idleLocalX - IDLE_CAPSULE_W / 2;
-      const idleTop = stageGeo.idleLocalY - IDLE_CAPSULE_H / 2;
+    const effectiveAwakeH = Math.max(76, animPanelH);
+    const pH = morphT <= 0.001 ? IDLE_CAPSULE_H : lerp(IDLE_CAPSULE_H, effectiveAwakeH, eMorph);
 
-      // Smoothly morph capsule width, height, and position simultaneously
-      const wEase = easeOutCubic(Math.max(0, (morphT - 0.14) / 0.86));
-      pW = lerp(IDLE_CAPSULE_W, awakeW, wEase);
+    const inCompact = sw <= 120;
+    const sidePad = inCompact ? STAGE_PAD_X : lerp(stageGeo.idleSidePad, stageGeo.awakeSidePad, eMorph);
+    const botPad = inCompact ? STAGE_PAD_BOTTOM : lerp(stageGeo.idleBottomPad, stageGeo.awakeBottomPad, eMorph);
 
-      const effectiveAwakeH = Math.max(76, animPanelH);
-      pH = lerp(IDLE_CAPSULE_H, effectiveAwakeH, eMorph);
+    const pLeft = stageGeo.anchorOnRight ? (sw - sidePad - pW) : sidePad;
+    const pTop = sh - botPad - pH;
+    const awakeRadius = effectiveAwakeH <= 84 ? 38 : 26;
+    const pRadius = morphT <= 0.001 ? 34 : lerp(34, awakeRadius, eMorph);
 
-      const targetAwakeTop = awakeBottom - effectiveAwakeH;
-      pLeft = lerp(idleLeft, awakeLeft, wEase);
-      pTop = lerp(idleTop, targetAwakeTop, eMorph);
-
-      const awakeRadius = effectiveAwakeH <= 84 ? 38 : 26;
-      pRadius = lerp(34, awakeRadius, eMorph);
+    const cssKey = `${stageGeo.anchorOnRight ? 1 : 0}|${sidePad.toFixed(1)}|${botPad.toFixed(1)}|${pW.toFixed(1)}|${pH.toFixed(1)}|${pRadius.toFixed(1)}`;
+    if (cssKey !== lastPanelCssKey) {
+      lastPanelCssKey = cssKey;
+      if (stageGeo.anchorOnRight) {
+        gatePanel.style.left = "auto";
+        gatePanel.style.right = sidePad.toFixed(1) + "px";
+      } else {
+        gatePanel.style.right = "auto";
+        gatePanel.style.left = sidePad.toFixed(1) + "px";
+      }
+      gatePanel.style.top = "auto";
+      gatePanel.style.bottom = botPad.toFixed(1) + "px";
+      gatePanel.style.width = pW.toFixed(1) + "px";
+      gatePanel.style.height = pH.toFixed(1) + "px";
+      gatePanel.style.borderRadius = pRadius.toFixed(1) + "px";
     }
-
-    gatePanel.style.left = pLeft.toFixed(1) + "px";
-    gatePanel.style.top = pTop.toFixed(1) + "px";
-    gatePanel.style.width = pW.toFixed(1) + "px";
-    gatePanel.style.height = pH.toFixed(1) + "px";
-    gatePanel.style.borderRadius = pRadius.toFixed(1) + "px";
 
     // Advance DNA phase & interactive glow states
     const pal = PALETTES[appState.config.tintPreset || 0] || PALETTES[0];
@@ -951,13 +1016,19 @@
 
     ctx.save();
     ctx.lineCap = "round";
+    // Soft outer halo (no shadowBlur GPU stall)
+    ctx.beginPath();
+    ctx.moveTo(xStart, topY);
+    ctx.lineTo(xCurEnd, topY);
+    ctx.strokeStyle = `${pal.glowD}${(digitalIntensity * 0.22).toFixed(3)})`;
+    ctx.lineWidth = appState.isStreaming ? 7.5 : 5.5;
+    ctx.stroke();
+    // Crisp luminous Digital Strand core
     ctx.beginPath();
     ctx.moveTo(xStart, topY);
     ctx.lineTo(xCurEnd, topY);
     ctx.strokeStyle = gradTop;
-    ctx.lineWidth = appState.isStreaming ? 2.6 : 2.0;
-    ctx.shadowColor = pal.digital;
-    ctx.shadowBlur = appState.isStreaming ? 14 : 9;
+    ctx.lineWidth = appState.isStreaming ? 2.5 : 2.0;
     ctx.stroke();
     ctx.restore();
 
@@ -974,10 +1045,14 @@
     ctx.beginPath();
     ctx.moveTo(xStart, botY);
     ctx.lineTo(xCurEnd, botY);
+    ctx.strokeStyle = `${pal.glowH}${(humanIntensity * 0.22).toFixed(3)})`;
+    ctx.lineWidth = 5.5 + isTypingGlow * 2.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(xStart, botY);
+    ctx.lineTo(xCurEnd, botY);
     ctx.strokeStyle = gradBot;
-    ctx.lineWidth = 1.9 + isTypingGlow * 0.75;
-    ctx.shadowColor = pal.human;
-    ctx.shadowBlur = 8 + isTypingGlow * 9;
+    ctx.lineWidth = 1.9 + isTypingGlow * 0.7;
     ctx.stroke();
     ctx.restore();
   }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Interop;
+using System.Windows.Media;
 using Helix.Core;
 using Helix.Core.Storage;
 using Helix.Desktop.Native;
@@ -19,12 +20,14 @@ public partial class GateWindow : Window
     private const int HotkeySelect = 2;
     private const int HotkeyQuick = 3;
 
+    // Exact shared margins so Idle (84x202) -> Awake (484x620) keeps the anchored corner
+    // at the EXACT SAME screen pixel (0.0px jump, zero flicker!).
     private const double IdleW = 84;
-    private const double IdleH = 196;
-    private const double StageW = 500;
-    private const double StageH = 660;
-    private const double StagePadX = 16;
-    private const double StagePadBottom = 20;
+    private const double IdleH = 202;
+    private const double StageW = 484;
+    private const double StageH = 620;
+    private const double PadX = 8;
+    private const double PadBottom = 12;
 
     private readonly HelixAppController _controller;
     private NotifyIcon? _tray;
@@ -38,7 +41,7 @@ public partial class GateWindow : Window
     // Resting center of the vertical DNA double helix (DIPs)
     private double _anchorCenterX;
     private double _anchorCenterY;
-    private bool _stageAnchorOnRight = true;
+    private bool _anchorOnRight = true;
 
     public GateWindow(HelixAppController controller)
     {
@@ -48,12 +51,13 @@ public partial class GateWindow : Window
         var work = SystemParameters.WorkArea;
         _anchorCenterX = controller.State.Config.AnchorX > 0
             ? Compat.Clamp(controller.State.Config.AnchorX, work.Left + 44, work.Right - 44)
-            : work.Right - 48;
+            : work.Right - 46;
         _anchorCenterY = controller.State.Config.AnchorY > 0
-            ? Compat.Clamp(controller.State.Config.AnchorY, work.Top + 100, work.Bottom - 100)
+            ? Compat.Clamp(controller.State.Config.AnchorY, work.Top + 104, work.Bottom - 104)
             : work.Top + work.Height / 2.0;
 
-        PositionIdleCompact();
+        _anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
+        PositionIdleCompact(useAtomicWin32: false);
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -64,13 +68,42 @@ public partial class GateWindow : Window
         InitializeTray();
     }
 
-    private void PositionIdleCompact()
+    private void SetBoundsAtomic(double dipLeft, double dipTop, double dipWidth, double dipHeight, bool activate = false)
+    {
+        if (_hwnd == IntPtr.Zero)
+        {
+            Left = dipLeft;
+            Top = dipTop;
+            Width = dipWidth;
+            Height = dipHeight;
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        int px = (int)Math.Round(dipLeft * dpi.DpiScaleX);
+        int py = (int)Math.Round(dipTop * dpi.DpiScaleY);
+        int pw = (int)Math.Round(dipWidth * dpi.DpiScaleX);
+        int ph = (int)Math.Round(dipHeight * dpi.DpiScaleY);
+
+        uint flags = Win32Interop.SWP_SHOWWINDOW | (activate ? 0u : Win32Interop.SWP_NOACTIVATE);
+        Win32Interop.SetWindowPos(_hwnd, Win32Interop.HWND_TOPMOST, px, py, pw, ph, flags);
+    }
+
+    private void PositionIdleCompact(bool useAtomicWin32 = true)
     {
         var work = SystemParameters.WorkArea;
-        Width = IdleW;
-        Height = IdleH;
-        Left = Compat.Clamp(_anchorCenterX - IdleW / 2.0, work.Left + 4, work.Right - IdleW - 4);
-        Top = Compat.Clamp(_anchorCenterY - IdleH / 2.0, work.Top + 4, work.Bottom - IdleH - 4);
+        double left = Compat.Clamp(_anchorCenterX - IdleW / 2.0, work.Left + 4, work.Right - IdleW - 4);
+        double top = Compat.Clamp(_anchorCenterY - IdleH / 2.0, work.Top + 4, work.Bottom - IdleH - 4);
+        _anchorCenterX = left + IdleW / 2.0;
+        _anchorCenterY = top + IdleH / 2.0;
+        _anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
+
+        if (useAtomicWin32)
+            SetBoundsAtomic(left, top, IdleW, IdleH, activate: false);
+        else
+        {
+            Left = left; Top = top; Width = IdleW; Height = IdleH;
+        }
     }
 
     private void InitializeTray()
@@ -126,7 +159,7 @@ public partial class GateWindow : Window
 
         _hwndSource = HwndSource.FromHwnd(_hwnd);
         if (_hwndSource?.CompositionTarget is not null)
-            _hwndSource.CompositionTarget.BackgroundColor = System.Windows.Media.Colors.Transparent;
+            _hwndSource.CompositionTarget.BackgroundColor = Colors.Transparent;
         _hwndSource?.AddHook(WndProc);
 
         Win32Interop.RegisterHotKey(_hwnd, HotkeyWake, Win32Interop.MOD_ALT | Win32Interop.MOD_SHIFT | Win32Interop.MOD_NOREPEAT, 'H');
@@ -140,6 +173,7 @@ public partial class GateWindow : Window
         {
             var env = await CoreWebView2Environment.CreateAsync(null, App.GetWebViewUserDataFolder());
             await WebView.EnsureCoreWebView2Async(env);
+            WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
             WebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
             WebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
             WebView.CoreWebView2.Settings.IsStatusBarEnabled = false;
@@ -161,6 +195,7 @@ public partial class GateWindow : Window
             WebView.CoreWebView2.NavigationCompleted += (_, _) =>
             {
                 _webReady = true;
+                PostToWeb(new { type = "anchorSide", anchorOnRight = _anchorOnRight, padX = PadX, padBottom = PadBottom });
                 _controller.BroadcastState();
             };
 
@@ -174,6 +209,11 @@ public partial class GateWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == 0x0014 /* WM_ERASEBKGND */)
+        {
+            handled = true;
+            return new IntPtr(1);
+        }
         if (msg == Win32Interop.WM_HOTKEY)
         {
             int id = wParam.ToInt32();
@@ -258,53 +298,59 @@ public partial class GateWindow : Window
         var work = SystemParameters.WorkArea;
         double stageH = Math.Min(StageH, Math.Max(420, work.Height - 16));
 
-        _stageAnchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
+        // Exact current idle window outer edges so the anchored corner stays 100% immobile!
+        double idleWinLeft = Compat.Clamp(_anchorCenterX - IdleW / 2.0, work.Left + 4, work.Right - IdleW - 4);
+        double idleWinRight = idleWinLeft + IdleW;
+        double idleWinBottom = Compat.Clamp(_anchorCenterY + IdleH / 2.0, work.Top + IdleH + 4, work.Bottom - 4);
 
-        double stageLeft = _stageAnchorOnRight
-            ? Compat.Clamp(_anchorCenterX + 34 + StagePadX - StageW, work.Left, work.Right - StageW)
-            : Compat.Clamp(_anchorCenterX - 34 - StagePadX, work.Left, work.Right - StageW);
+        _anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
 
-        double barCenterY = Compat.Clamp(_anchorCenterY, work.Top + 140, work.Bottom - 58);
-        double stageTop = Compat.Clamp(barCenterY + 38 + StagePadBottom - stageH, work.Top, work.Bottom - stageH);
+        double stageLeft = _anchorOnRight
+            ? Compat.Clamp(idleWinRight - StageW, work.Left + 4, work.Right - StageW - 4)
+            : Compat.Clamp(idleWinLeft, work.Left + 4, work.Right - StageW - 4);
 
-        double idleLocalX = _anchorCenterX - stageLeft;
-        double idleLocalY = _anchorCenterY - stageTop;
+        double stageTop = Compat.Clamp(idleWinBottom - stageH, work.Top + 4, work.Bottom - stageH - 4);
+        double stageBottom = stageTop + stageH;
+
+        // Exact offset of the capsule inside the expanded stage so t=0 matches idle to 0.00px!
+        double idleBottomPad = (stageBottom - idleWinBottom) + PadBottom;
+        double idleSidePad = _anchorOnRight
+            ? (stageLeft + StageW - idleWinRight) + PadX
+            : (idleWinLeft - stageLeft) + PadX;
+
+        // Send exact pre-expanded anchor BEFORE atomic SetWindowPos so WebView2 never renders a centered frame!
+        PostToWeb(new
+        {
+            type = "stageReady",
+            targetMode,
+            prefill,
+            anchorOnRight = _anchorOnRight,
+            idleSidePad,
+            idleBottomPad,
+            awakeSidePad = PadX,
+            awakeBottomPad = Math.Max(PadBottom, Math.Min(idleBottomPad, stageH - 120))
+        });
 
         _suppressDeactivateCollapse = true;
         try
         {
             _isAwakeStage = true;
             _controller.SetGateExpanded(true);
-            Left = stageLeft;
-            Top = stageTop;
-            Width = StageW;
-            Height = stageH;
-            Show();
+            SetBoundsAtomic(stageLeft, stageTop, StageW, stageH, activate: true);
             Activate();
         }
         finally
         {
             _suppressDeactivateCollapse = false;
         }
-
-        PostToWeb(new
-        {
-            type = "stageReady",
-            targetMode,
-            prefill,
-            idleLocalX,
-            idleLocalY,
-            anchorOnRight = _stageAnchorOnRight,
-            stageWidth = StageW,
-            stageHeight = stageH
-        });
     }
 
     public void ShrinkToIdleCompact()
     {
         _isAwakeStage = false;
         _controller.SetGateExpanded(false);
-        PositionIdleCompact();
+        PositionIdleCompact(useAtomicWin32: true);
+        PostToWeb(new { type = "anchorSide", anchorOnRight = _anchorOnRight, padX = PadX, padBottom = PadBottom });
     }
 
     public void WakeAndOpenInput() => PrepareAwakeStage("input", "");
@@ -336,12 +382,14 @@ public partial class GateWindow : Window
     public void ResetPositionToRightCenter()
     {
         var work = SystemParameters.WorkArea;
-        _anchorCenterX = work.Right - 48;
+        _anchorCenterX = work.Right - 46;
         _anchorCenterY = work.Top + work.Height / 2.0;
+        _anchorOnRight = true;
         _controller.State.Config.AnchorX = _anchorCenterX;
         _controller.State.Config.AnchorY = _anchorCenterY;
         _controller.SaveState();
-        if (!_isAwakeStage) PositionIdleCompact();
+        PostToWeb(new { type = "anchorSide", anchorOnRight = true, padX = PadX, padBottom = PadBottom });
+        if (!_isAwakeStage) PositionIdleCompact(useAtomicWin32: true);
         else PrepareAwakeStage("input", "");
         Show();
     }
@@ -356,14 +404,16 @@ public partial class GateWindow : Window
             if (!_isAwakeStage)
             {
                 _anchorCenterX = Compat.Clamp(Left + Width / 2.0, work.Left + 44, work.Right - 44);
-                _anchorCenterY = Compat.Clamp(Top + Height / 2.0, work.Top + 100, work.Bottom - 100);
+                _anchorCenterY = Compat.Clamp(Top + Height / 2.0, work.Top + 104, work.Bottom - 104);
+                _anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
+                PostToWeb(new { type = "anchorSide", anchorOnRight = _anchorOnRight, padX = PadX, padBottom = PadBottom });
             }
             else
             {
-                _anchorCenterX = _stageAnchorOnRight
-                    ? Compat.Clamp(Left + StageW - StagePadX - 34, work.Left + 44, work.Right - 44)
-                    : Compat.Clamp(Left + StagePadX + 34, work.Left + 44, work.Right - 44);
-                _anchorCenterY = Compat.Clamp(Top + Height - StagePadBottom - 38, work.Top + 100, work.Bottom - 100);
+                _anchorCenterX = _anchorOnRight
+                    ? Compat.Clamp(Left + StageW - PadX - 34, work.Left + 44, work.Right - 44)
+                    : Compat.Clamp(Left + PadX + 34, work.Left + 44, work.Right - 44);
+                _anchorCenterY = Compat.Clamp(Top + Height - PadBottom - 89, work.Top + 104, work.Bottom - 104);
             }
             _controller.State.Config.AnchorX = _anchorCenterX;
             _controller.State.Config.AnchorY = _anchorCenterY;
@@ -377,6 +427,11 @@ public partial class GateWindow : Window
     {
         if (!_webReady || WebView.CoreWebView2 is null) return;
         string json = JsonSerializer.Serialize(payload, HelixStore.JsonOptions);
+        if (Dispatcher.CheckAccess())
+        {
+            try { WebView.CoreWebView2?.PostWebMessageAsJson(json); } catch { }
+            return;
+        }
         Dispatcher.BeginInvoke(() =>
         {
             try { WebView.CoreWebView2?.PostWebMessageAsJson(json); } catch { }

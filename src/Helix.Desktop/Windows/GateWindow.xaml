@@ -9,7 +9,7 @@
         ShowInTaskbar="False"
         Background="Transparent"
         Width="84"
-        Height="196"
+        Height="202"
         AllowDrop="True">
     <WindowChrome.WindowChrome>
         <WindowChrome GlassFrameThickness="-1" CaptionHeight="0" ResizeBorderThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />

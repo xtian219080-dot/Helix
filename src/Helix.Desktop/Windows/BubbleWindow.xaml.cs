@@ -43,6 +43,7 @@ public partial class BubbleWindow : Window
         {
             var env = await CoreWebView2Environment.CreateAsync(null, App.GetWebViewUserDataFolder());
             await WebView.EnsureCoreWebView2Async(env);
+            WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
             WebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
             WebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
             WebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
