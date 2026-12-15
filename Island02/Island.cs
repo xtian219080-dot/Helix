@@ -203,6 +203,19 @@ class Island:Form {
  if(!Valid("https://example.com/v1/chat/completions")||Valid("http://example.com/chat/completions")||Valid("https://u@x/chat/completions"))return 1;
  if(Answer("{\"choices\":[{\"message\":{\"content\":\"中文\\nOK\"}}]}")!="中文\nOK")return 2;
  for(int i=40;i<481;i++){int a=i;for(int j=0;j<40;j++)a=Ease(a,40);if(a!=40)return 3;}
+ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
+ Application.EnableVisualStyles();
+ using(var form=new Island()){
+ form.Show();
+ try{
+ form.State(2);for(int i=0;i<50;i++)form.Tick();
+ if(!form.ask.Visible||form.Width!=420||form.Height!=480)return 4;
+ form.Switch(0);form.ask.Text="草稿";form.Switch(1);if(form.ask.Text!="")return 5;
+ form.Switch(0);if(form.ask.Text!="草稿")return 6;
+ form.State(3);for(int i=0;i<50;i++)form.Tick();
+ if(!form.key.Visible||!form.key.UseSystemPasswordChar)return 7;
+ }finally{form.Close();}
+ }}
  return 0;}
  bool fresh;using(var mutex=new Mutex(true,"Local\\HelixIsland02",out fresh)){
  if(!fresh)return 0;
