@@ -50,11 +50,27 @@ jobs:
           Compress-Archive -Path "$outDir\*" -DestinationPath "dist/Helix-v0.15-win-x64.zip" -Force
           Get-Item "dist/Helix-v0.15-win-x64.zip"
 
-      - name: Upload Windows Portable Artifact
+          $liteDir = "dist/Helix-v0.15-win-x64-lite"
+          if (Test-Path $liteDir) { Remove-Item -Recurse -Force $liteDir }
+          dotnet publish src/Helix.Desktop/Helix.Desktop.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained false `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o $liteDir
+          Remove-Item -Force -ErrorAction SilentlyContinue "$liteDir\*.xml"
+          Copy-Item "README.md" "$liteDir\使用说明.md"
+          Compress-Archive -Path "$liteDir\*" -DestinationPath "dist/Helix-v0.15-win-x64-lite.zip" -Force
+          Get-Item "dist/Helix-v0.15-win-x64-lite.zip"
+
+      - name: Upload Windows Portable Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Helix-v0.15-win-x64
-          path: dist/Helix-v0.15-win-x64.zip
+          path: |
+            dist/Helix-v0.15-win-x64.zip
+            dist/Helix-v0.15-win-x64-lite.zip
 
       - name: Publish GitHub Release
         if: github.ref == 'refs/heads/main'
@@ -64,21 +80,17 @@ jobs:
           $tag = "v0.15.0"
           $title = "Helix v0.15 — 体验重构与日常可用性版本"
           $notes = @"
-          ## Helix v0.15 (Windows x64 便携绿色版)
+          ## Helix v0.15 (Windows x64)
 
-          解压后直接双击 `Helix.exe` 即可运行（无需额外安装 .NET 运行时，自动兼容无损迁移旧版 v0.14.1 的资源、对话、外观与 Windows 凭据管理器 API 密钥）。
+          提供两个版本，功能完全一致：
+          - **`Helix-v0.15-win-x64-lite.zip`（推荐，仅 ~755 KB，秒下）**：需本机已安装微软官方 [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/thank-you/runtime-desktop-8.0.14-windows-x64-installer)（微软官方 CDN 国内满速）。
+          - **`Helix-v0.15-win-x64.zip`（约 70 MB 完整自包含版）**：免装任何运行环境，解压即用。
 
-          ### 本次核心更新
-          - **双螺旋与对话界面一体化（Gate）**：上侧薄荷青 Digital Strand 随对话向上延展，下侧淡紫 Human Strand 承载输入，共享同一深色磨砂玻璃表面
-          - **微信式自适应聊天气泡**：淡紫蓝用户气泡与深灰蓝 Helix 气泡，支持完整 Markdown、代码块一键复制、实时流式输出、引用与重新生成
-          - **彻底移除「工作空间」**：旧版空间数据自动无损融合至 Link 全局资源、Strand 连续记忆与 Reach 动态意图准备
-          - **重定义首页三键**：`＋` 统一多模态输入（文件/文件夹/图片/区域截图/网页/资源/记忆/感知）、`···` 双栏 9 分类设置中心、`↑` 智能提交
-          - **零摩擦直达执行**：打开 QQ、微信、已知网页及文件不再反复弹窗确认；多同名资源与未找到提示全部使用内置玻璃浮层
-          - **AI 自动获取授权上下文**：每轮对话自动结合唤醒前活动（Pulse）、全局资源（Link）与个人记忆（Strand），不再依赖固定关键词
+          解压后先退出旧版，双击 `Helix.exe` 即可运行（自动兼容无损迁移旧版 v0.14.1 的资源、对话、外观与 Windows 凭据管理器 API 密钥）。
           "@
           if (gh release view $tag 2>$null) {
-            gh release upload $tag dist/Helix-v0.15-win-x64.zip --clobber
+            gh release upload $tag dist/Helix-v0.15-win-x64.zip dist/Helix-v0.15-win-x64-lite.zip --clobber
             gh release edit $tag --title $title --notes $notes
           } else {
-            gh release create $tag dist/Helix-v0.15-win-x64.zip --title $title --notes $notes
+            gh release create $tag dist/Helix-v0.15-win-x64.zip dist/Helix-v0.15-win-x64-lite.zip --title $title --notes $notes
           }
