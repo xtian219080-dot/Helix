@@ -1,0 +1,23 @@
+name: Helix Island Windows preview
+on:
+  push:
+    branches: [dev/island-02]
+    paths: ['Island02/**', '.github/workflows/island02.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: cmd
+        run: call Island02\Start.cmd test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HelixIsland02-x64
+          path: |
+            Island02/HelixIsland02.exe
+            Island02/README.md
