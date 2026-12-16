@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using Helix.Core;
 using Helix.Core.Actions;
 using Helix.Core.Context;
+using Helix.Core.Dispatch;
 using Helix.Core.Link;
 using Helix.Core.Migration;
 using Helix.Core.Models;
@@ -27,8 +28,8 @@ namespace Helix.Desktop.Services;
 
 /// <summary>
 /// Central coordinator bridging Helix.Core with native Windows capabilities (Sense/Pulse, Link, Reach,
-/// Matter Context, Controlled Action Executor, Prime L0-L5 Adaptive Engine, RepetitionDetector,
-/// Unified Authoritative RuntimeStore, Credential Vault, v0.14.1 migration) and the three Helix UI surfaces:
+/// Matter Context, Resource Dispatch &amp; Handoff, Controlled Action Executor, Prime L0-L5 Adaptive Engine,
+/// RepetitionDetector, Unified Authoritative RuntimeStore, Credential Vault, v0.14.1 migration) and the three Helix UI surfaces:
 /// Gate (DNA + Input + Chat), Settings Center, and Proactive Inquiry Bubble.
 /// </summary>
 public sealed class HelixAppController : IDisposable
@@ -46,6 +47,7 @@ public sealed class HelixAppController : IDisposable
     private CancellationTokenSource? _activeChatCts;
     private CancellationTokenSource? _activeActionCts;
     private ActionRun? _lastActionRun;
+    private ResourceDispatchPlan? _lastDispatchPlan;
     private DateTimeOffset _lastAiProactiveCheck = DateTimeOffset.MinValue;
     private string _apiKey = "";
     private bool _isStreaming;
@@ -79,6 +81,7 @@ public sealed class HelixAppController : IDisposable
         State = InitializeOrMigrateState(localAppData);
         MatterContextAssembler.EnsureDefaultMatters(State);
         SessionManager.EnsureSessionsInitialized(State);
+        ResourceDispatchEngine.EnrichKnownResourceProfiles(State);
         LoadApiKeyFromVault();
         State.Config.AutoStart = AutoStartHelper.IsEnabled();
 
@@ -405,6 +408,8 @@ public sealed class HelixAppController : IDisposable
             activeMatterId = State.ActiveMatterId,
             recentContextSnapshots = State.RecentContextSnapshots.TakeLastCompat(8).ToList(),
             recentActionRuns = State.RecentActionRuns.TakeLastCompat(8).ToList(),
+            handoffRecords = State.HandoffRecords.TakeLastCompat(12).ToList(),
+            pendingHandoffReturn = ResourceDispatchEngine.DetectPendingReturn(State, _pulse.LastExternalSnapshot, DateTimeOffset.UtcNow),
             adaptation = State.Adaptation,
             automationLogs = State.AutomationLogs.TakeLastCompat(12).ToList(),
             senseCapabilities = SenseCapabilityRegistry.EvaluateCapabilities(State.Config, _pulse.LastExternalSnapshot.Valid),
@@ -755,6 +760,26 @@ public sealed class HelixAppController : IDisposable
                 break;
             }
 
+            case "executeHandoff":
+                await HandleExecuteHandoffAsync(root);
+                break;
+
+            case "distillHandoff":
+                await HandleDistillHandoffAsync(root);
+                break;
+
+            case "dismissHandoff":
+            {
+                string hid = root.TryGetProperty("id", out var hEl) ? hEl.GetString() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(hid))
+                {
+                    ResourceDispatchEngine.DismissHandoff(State, hid);
+                    SaveState();
+                    BroadcastState();
+                }
+                break;
+            }
+
             case "clearMessages":
             {
                 string scope = root.TryGetProperty("scope", out var sc) ? sc.GetString() ?? "session" : "session";
@@ -931,11 +956,203 @@ public sealed class HelixAppController : IDisposable
                     break; // Fall through to Nexus AI to summarize Strand memory
                 }
             }
+
+            // 3. v0.18 Resource Coordinator Dispatch — guide heavy/specialist work to user's own tools (Gemini, NotebookLM, ChatGPT, etc.)
+            bool excludeForDispatch = root.TryGetProperty("excludeAmbientSense", out var exd) && exd.GetBoolean();
+            var activeMatter = MatterContextAssembler.ResolveMatter(State, text, _pulse.LastExternalSnapshot, DateTimeOffset.UtcNow, allowAutoSwitch: false);
+            var dispatchPlan = ResourceDispatchEngine.EvaluateDispatch(
+                State,
+                activeMatter,
+                text,
+                _activeDeepSense,
+                _pulse.LastExternalSnapshot,
+                excludeAmbientSense: excludeForDispatch);
+            if (dispatchPlan.ShouldSuggestHandoff && dispatchPlan.Recommendations.Count > 0)
+            {
+                _lastDispatchPlan = dispatchPlan;
+                GateWindow?.PostToWeb(new
+                {
+                    type = "inlineAction",
+                    kind = "handoff_suggest",
+                    headline = dispatchPlan.Headline,
+                    query = dispatchPlan.OriginalQuery,
+                    stage = dispatchPlan.Stage,
+                    matterTitle = dispatchPlan.MatterTitle,
+                    recommendations = dispatchPlan.Recommendations.Select(r => new
+                    {
+                        resourceId = r.ResourceId,
+                        resourceTitle = r.ResourceTitle,
+                        resourcePath = r.ResourcePath,
+                        resourceKind = r.ResourceKind,
+                        strengths = r.Strengths,
+                        stage = r.Stage,
+                        stageLabel = r.StageLabel,
+                        reason = r.Reason,
+                        contextSummary = r.ContextSummary,
+                        nextStepHint = r.NextStepHint
+                    }).ToList()
+                });
+                return;
+            }
         }
 
         // Send to Nexus AI!
         bool excludeSense = root.TryGetProperty("excludeAmbientSense", out var exs) && exs.GetBoolean();
         await RunNexusTurnAsync(text, quotedText, attachments, excludeSense);
+    }
+
+    private async Task HandleExecuteHandoffAsync(JsonElement root)
+    {
+        string resourceId = root.TryGetProperty("resourceId", out var rEl) ? rEl.GetString() ?? "" : "";
+        string customQuery = root.TryGetProperty("query", out var qEl) ? qEl.GetString() ?? "" : "";
+        string stage = root.TryGetProperty("stage", out var sEl) ? sEl.GetString() ?? "understand" : "understand";
+        bool excludeSense = root.TryGetProperty("excludeAmbientSense", out var exEl) && exEl.GetBoolean();
+
+        var resource = State.Resources.FirstOrDefault(r => r.Id == resourceId && r.OwnedOrAvailable);
+        if (resource is null)
+        {
+            GateWindow?.PostToWeb(new { type = "toast", text = "未找到对应的已授权资源，请先在设置中心 → 资源确认" });
+            return;
+        }
+
+        var matter = MatterContextAssembler.GetActiveMatter(State);
+        var cachedRec = _lastDispatchPlan?.Recommendations.FirstOrDefault(r => r.ResourceId == resourceId);
+        string intentText = !string.IsNullOrWhiteSpace(customQuery)
+            ? customQuery
+            : (_lastDispatchPlan?.OriginalQuery ?? $"使用 {resource.Title} 协作推进");
+        string handoffPrompt = cachedRec is not null && !string.IsNullOrWhiteSpace(cachedRec.GeneratedPrompt) && string.IsNullOrWhiteSpace(customQuery)
+            ? cachedRec.GeneratedPrompt
+            : ResourceDispatchEngine.BuildHandoffPrompt(
+                State, matter, resource, intentText, _activeDeepSense, _pulse.LastExternalSnapshot, excludeSense);
+
+        _activeActionCts?.Cancel();
+        _activeActionCts?.Dispose();
+        _activeActionCts = new CancellationTokenSource();
+
+        var (run, record) = await _actionExecutor.ExecuteHandoffAsync(
+            State,
+            resource,
+            matter,
+            cachedRec?.Stage ?? stage,
+            intentText,
+            handoffPrompt,
+            _activeActionCts.Token);
+
+        _lastActionRun = run;
+        State.RecentActionRuns.Add(run);
+        if (State.RecentActionRuns.Count > 20)
+            State.RecentActionRuns.RemoveRange(0, State.RecentActionRuns.Count - 20);
+
+        if (record is not null)
+            RecordResourceUse(resource.Path, resource.Id);
+
+        SaveState();
+        BroadcastState();
+
+        if (run.Status == "succeeded")
+        {
+            GateWindow?.PostToWeb(new { type = "actionExecuted", text = run.FeedbackMessage, collapse = false });
+        }
+        else
+        {
+            GateWindow?.PostToWeb(new
+            {
+                type = "inlineAction",
+                kind = "action_result",
+                status = run.Status,
+                reason = run.FeedbackMessage,
+                hasPreservedPrompt = !string.IsNullOrEmpty(run.PreservedClipboardContent),
+                missingTool = ""
+            });
+        }
+    }
+
+    private async Task HandleDistillHandoffAsync(JsonElement root)
+    {
+        string handoffId = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+        string source = root.TryGetProperty("source", out var srcEl) ? srcEl.GetString() ?? "manual" : "manual";
+        string takeaway = root.TryGetProperty("text", out var txtEl) ? txtEl.GetString()?.Trim() ?? "" : "";
+
+        var record = !string.IsNullOrWhiteSpace(handoffId)
+            ? State.HandoffRecords.FirstOrDefault(h => h.Id == handoffId)
+            : State.HandoffRecords.LastOrDefault(h => h.Status == "dispatched");
+        if (record is null)
+        {
+            GateWindow?.PostToWeb(new { type = "toast", text = "没有找到待归档的外派接力记录" });
+            return;
+        }
+
+        if (source == "clipboard_or_selection" && string.IsNullOrWhiteSpace(takeaway))
+        {
+            // Prefer Tier 1 zero-clipboard selection if fresh, otherwise read clipboard via STA WPF Dispatcher
+            if (_activeDeepSense is not null &&
+                _activeDeepSense.IsFresh(DateTimeOffset.UtcNow) &&
+                !string.IsNullOrWhiteSpace(_activeDeepSense.SelectedText))
+            {
+                takeaway = _activeDeepSense.SelectedText;
+            }
+            else if (Application.Current is not null)
+            {
+                try
+                {
+                    takeaway = await Application.Current.Dispatcher.InvokeAsync(() =>
+                        System.Windows.Clipboard.ContainsText()
+                            ? System.Windows.Clipboard.GetText(System.Windows.TextDataFormat.UnicodeText)
+                            : "");
+                }
+                catch
+                {
+                    takeaway = "";
+                }
+            }
+        }
+
+        var result = ResourceDispatchEngine.DistillReturnAndSuggestNext(State, record, takeaway, DateTimeOffset.UtcNow);
+        if (!result.Ok)
+        {
+            GateWindow?.PostToWeb(new { type = "toast", text = result.SummaryLine });
+            return;
+        }
+
+        SaveState();
+        BroadcastState();
+
+        if (result.NextRecommendation is not null)
+        {
+            _lastDispatchPlan = new ResourceDispatchPlan
+            {
+                ShouldSuggestHandoff = true,
+                Stage = result.NextRecommendation.Stage,
+                Headline = result.NextStepGuidance,
+                OriginalQuery = result.SummaryLine,
+                MatterTitle = result.MatterTitle,
+                Recommendations = [result.NextRecommendation]
+            };
+
+            GateWindow?.PostToWeb(new
+            {
+                type = "inlineAction",
+                kind = "handoff_next_step",
+                summaryLine = result.SummaryLine,
+                matterTitle = result.MatterTitle,
+                guidance = result.NextStepGuidance,
+                nextRecommendation = new
+                {
+                    resourceId = result.NextRecommendation.ResourceId,
+                    resourceTitle = result.NextRecommendation.ResourceTitle,
+                    resourcePath = result.NextRecommendation.ResourcePath,
+                    stage = result.NextRecommendation.Stage,
+                    stageLabel = result.NextRecommendation.StageLabel,
+                    strengths = result.NextRecommendation.Strengths,
+                    reason = result.NextRecommendation.Reason,
+                    contextSummary = result.NextRecommendation.ContextSummary
+                }
+            });
+        }
+        else
+        {
+            GateWindow?.PostToWeb(new { type = "toast", text = $"已沉淀结论到「{result.MatterTitle}」" });
+        }
     }
 
     private async Task ExecuteIntentToPrepAsync(PlannedPrepIntent prep)
@@ -1499,6 +1716,12 @@ public sealed class HelixAppController : IDisposable
             res.Aliases = (al.GetString() ?? "").Split([',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries)
                 .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
         }
+        if (root.TryGetProperty("strengths", out var st) && st.ValueKind == JsonValueKind.String)
+        {
+            res.Strengths = (st.GetString() ?? "").Split([',', '，', ';', '；', '/'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+        }
+        ResourceDispatchEngine.EnrichResourceProfile(res);
         State.Resources.Insert(0, res);
         SaveState();
         BroadcastState();
@@ -1512,6 +1735,10 @@ public sealed class HelixAppController : IDisposable
         if (root.TryGetProperty("title", out var t)) res.Title = t.GetString()?.Trim() ?? res.Title;
         if (root.TryGetProperty("usageNote", out var n)) res.UsageNote = n.GetString()?.Trim() ?? res.UsageNote;
         if (root.TryGetProperty("shareWithAi", out var s)) res.ShareWithAi = s.GetBoolean();
+        if (root.TryGetProperty("ownedOrAvailable", out var ow)) res.OwnedOrAvailable = ow.GetBoolean();
+        if (root.TryGetProperty("supportsContextHandoff", out var ho)) res.SupportsContextHandoff = ho.GetBoolean();
+        if (root.TryGetProperty("strengths", out var st) && st.ValueKind == JsonValueKind.String)
+            res.Strengths = (st.GetString() ?? "").Split([',', '，', ';', '；', '/'], StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
         if (root.TryGetProperty("aliases", out var a) && a.ValueKind == JsonValueKind.String)
             res.Aliases = (a.GetString() ?? "").Split([',', '，'], StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
         SaveState();

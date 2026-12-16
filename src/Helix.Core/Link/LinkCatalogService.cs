@@ -142,7 +142,7 @@ public static class LinkCatalogService
             if (state.Resources.Any(r => r.Path.Equals(d.Path, StringComparison.OrdinalIgnoreCase) ||
                                          r.Title.Equals(d.Title, StringComparison.OrdinalIgnoreCase)))
                 continue;
-            state.Resources.Add(new LinkResource
+            var res = new LinkResource
             {
                 Title = d.Title,
                 Path = d.Path,
@@ -151,9 +151,12 @@ public static class LinkCatalogService
                 Tags = d.Tags.ToList(),
                 Aliases = d.Aliases.ToList(),
                 ShareWithAi = true
-            });
+            };
+            Helix.Core.Dispatch.ResourceDispatchEngine.EnrichResourceProfile(res);
+            state.Resources.Add(res);
         }
 
+        Helix.Core.Dispatch.ResourceDispatchEngine.EnrichKnownResourceProfiles(state);
         EnsureDefaultSceneRules(state);
     }
 
@@ -199,6 +202,7 @@ public static class LinkCatalogService
             item.AutoDiscovered = true;
             if (string.IsNullOrWhiteSpace(item.Title)) item.Title = CleanDisplayName(item.Path);
             if (string.IsNullOrWhiteSpace(item.Kind)) item.Kind = InferKind(item.Path);
+            Helix.Core.Dispatch.ResourceDispatchEngine.EnrichResourceProfile(item);
             state.Resources.Add(item);
             changed = true;
         }

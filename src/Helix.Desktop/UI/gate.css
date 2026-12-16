@@ -641,13 +641,16 @@
   position: relative;
   z-index: 6;
   margin: 0 14px 8px 14px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   border-radius: 16px;
-  background: rgba(23, 33, 52, 0.92);
+  background: rgba(23, 33, 52, 0.94);
   border: 1px solid rgba(117, 243, 219, 0.24);
   display: none;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
+  max-height: 360px;
+  overflow-y: auto;
+  flex-shrink: 1;
   animation: bubbleRise 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .inline-drawer.open { display: flex; }
@@ -889,3 +892,125 @@
 .bar-btn.send-btn.streaming {
   background: linear-gradient(135deg, #ff8f9c, #bca2ff);
 }
+
+/* v0.18 Return-to-Matter Check-in Bar & Resource Handoff Recommendation Cards */
+.handoff-return-bar {
+  position: relative;
+  z-index: 6;
+  margin: 0 14px 6px 14px;
+  padding: 7px 11px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(188, 162, 255, 0.14), rgba(117, 243, 219, 0.10));
+  border: 1px solid rgba(188, 162, 255, 0.30);
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  animation: bubbleRise 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.handoff-return-bar.visible { display: flex; }
+.hrb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #e9e4ff;
+}
+.hrb-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hrb-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.hrb-btn {
+  border: 1px solid rgba(188, 162, 255, 0.34);
+  background: rgba(188, 162, 255, 0.16);
+  color: #f3efff;
+  border-radius: 9px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.hrb-btn:hover {
+  background: rgba(188, 162, 255, 0.30);
+  color: #fff;
+}
+.hrb-btn.primary {
+  background: linear-gradient(135deg, rgba(117, 243, 219, 0.85), rgba(188, 162, 255, 0.88));
+  color: #0f1a2d;
+  border-color: transparent;
+  font-weight: 600;
+}
+.hrb-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hrb-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(186, 218, 255, 0.22);
+  background: rgba(12, 19, 32, 0.65);
+  color: #f1f6ff;
+  border-radius: 9px;
+  padding: 4px 9px;
+  font-size: 12px;
+  outline: none;
+  font-family: var(--font-ui);
+}
+.hrb-input:focus { border-color: rgba(117, 243, 219, 0.52); }
+
+.handoff-rec-card {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(117, 243, 219, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.handoff-rec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.handoff-rec-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #eef6ff;
+}
+.handoff-strength-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.handoff-strength-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 7px;
+  background: rgba(117, 243, 219, 0.12);
+  border: 1px solid rgba(117, 243, 219, 0.26);
+  color: #9bf7e7;
+}
+.handoff-rec-reason {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.handoff-ctx-preview {
+  font-size: 11px;
+  color: #9fb5d6;
+  background: rgba(10, 16, 28, 0.45);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+

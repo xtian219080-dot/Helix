@@ -24,7 +24,7 @@
   let toastTimer = null;
 
   let state = {
-    version: "0.17.0",
+    version: "0.18.0",
     config: {
       autoStart: false,
       wakeHotkey: "Alt+Shift+H",
@@ -68,9 +68,13 @@
       { name: "本地 Ollama", endpoint: "http://127.0.0.1:11434/v1/chat/completions", suggestedModel: "qwen2.5:7b" }
     ],
     resources: [
-      { id: "r1", title: "NotebookLM", path: "https://notebooklm.google.com/", kind: "web", usageNote: "医学教材整理", shareWithAi: true, tags: ["医学学习"], aliases: [] },
-      { id: "r2", title: "PubMed", path: "https://pubmed.ncbi.nlm.nih.gov/", kind: "web", usageNote: "医学文献检索", shareWithAi: true, tags: ["医学学习"], aliases: [] },
-      { id: "r3", title: "QQ", path: "C:\\Program Files\\Tencent\\QQNT\\QQ.exe", kind: "app", usageNote: "即时通讯", shareWithAi: true, tags: [], aliases: ["qq"] }
+      { id: "r0", title: "Gemini", path: "https://gemini.google.com/", kind: "web", usageNote: "深度概念讨论与联网调研", strengths: ["深度讨论", "联网调研", "长文理解"], supportsContextHandoff: true, ownedOrAvailable: true, shareWithAi: true, tags: ["学习", "开发"], aliases: [] },
+      { id: "r1", title: "NotebookLM", path: "https://notebooklm.google.com/", kind: "web", usageNote: "医学教材整理与问答", strengths: ["教材梳理", "多文档问答", "复习卡片"], supportsContextHandoff: true, ownedOrAvailable: true, shareWithAi: true, tags: ["医学学习"], aliases: [] },
+      { id: "r2", title: "PubMed", path: "https://pubmed.ncbi.nlm.nih.gov/", kind: "web", usageNote: "医学文献检索", strengths: ["生物医学文献检索", "临床循证"], supportsContextHandoff: true, ownedOrAvailable: true, shareWithAi: true, tags: ["医学学习"], aliases: [] },
+      { id: "r3", title: "QQ", path: "C:\\Program Files\\Tencent\\QQNT\\QQ.exe", kind: "app", usageNote: "即时通讯", strengths: [], supportsContextHandoff: false, ownedOrAvailable: true, shareWithAi: true, tags: [], aliases: ["qq"] }
+    ],
+    handoffRecords: [
+      { id: "ho-1", matterTitle: "Helix 下一代开发", resourceTitle: "Gemini", stage: "understand", intentSummary: "讨论资源协调与上下文接力闭环", status: "distilled", distilledTakeaway: "确立出站接力 + 轻回流沉淀到 Matter + 下一步工具引导模式", clipboardVerified: true }
     ],
     sessions: [
       { id: "s1", title: "神经系统解剖复习", matterId: "m1", preview: "皮质脊髓侧束在延髓锥体交叉", messageCount: 2, updatedAtUtc: new Date().toISOString() },
@@ -465,28 +469,45 @@
                 </div>
                 <button class="btn" style="padding:3px 8px;font-size:11px;" data-del-msg="${esc(m.id)}">移除</button>
               </div>`).join("")}
+        </div>
+        <div class="card">
+          <div class="card-title">资源外派接力与结论回流记录（最近 ${(state.handoffRecords || []).length} 次）</div>
+          ${(state.handoffRecords || []).length === 0
+            ? `<div style="font-size:12px;color:var(--text-muted);">尚未发生外部资源接力。当 Helix 建议并转交给 Gemini / NotebookLM / Antigravity 后，外派与回流沉淀记录会汇总于此。</div>`
+            : (state.handoffRecords || []).slice(-8).reverse().map((h) => `
+              <div class="list-item">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:12.5px;color:#fff;font-weight:600;">
+                    ${esc(h.matterTitle || "通用")} → ${esc(h.resourceTitle)} <span class="kind-tag">${esc(h.status === "distilled" ? "已沉淀结论" : h.status === "dispatched" ? "待回流" : "已忽略")}</span>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">
+                    ${h.distilledTakeaway ? `结论：${esc(h.distilledTakeaway)}` : `主题：${esc(h.intentSummary || "")}`}
+                  </div>
+                </div>
+              </div>`).join("")}
         </div>`;
     } else if (activeTab === "resources") {
       const filtered = (state.resources || []).filter((r) =>
         !resFilter ||
         (r.title || "").toLowerCase().includes(resFilter.toLowerCase()) ||
         (r.path || "").toLowerCase().includes(resFilter.toLowerCase()) ||
-        (r.usageNote || "").toLowerCase().includes(resFilter.toLowerCase())
+        (r.usageNote || "").toLowerCase().includes(resFilter.toLowerCase()) ||
+        (r.strengths || []).join(" ").toLowerCase().includes(resFilter.toLowerCase())
       );
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>资源 · Link 全局资源库</h2>
-          <p>工作空间已移除 — 所有软件、网页与文件统一汇聚于此，供直达启动与 AI 动态调用</p>
+          <h2>资源 · Link 全局资源能力库</h2>
+          <p>Helix 只会推荐你实际拥有的工具；为工具标注「擅长能力」与「可上下文接力」后，遇到复杂问题即可一键带背景转交</p>
         </div>
         <div class="card">
           <div class="btn-row" style="margin-bottom:12px;">
-            <input id="resSearch" class="input" style="flex:1;" value="${esc(resFilter)}" placeholder="搜索软件、网页、别名或路径…" />
+            <input id="resSearch" class="input" style="flex:1;" value="${esc(resFilter)}" placeholder="搜索软件、网页、擅长能力或路径…" />
             <button id="btnScanApps" class="btn primary">一键扫描本机应用</button>
           </div>
           <div class="btn-row" style="margin-bottom:6px;">
-            <input id="newResTitle" class="input" style="width:140px;" placeholder="名称（如 QQ）" />
+            <input id="newResTitle" class="input" style="width:136px;" placeholder="名称 (如 Gemini)" />
             <input id="newResPath" class="input" style="flex:1;" placeholder="应用路径、文件路径或 https:// 网址" />
-            <input id="newResNote" class="input" style="width:150px;" placeholder="用途说明（可选）" />
+            <input id="newResStrengths" class="input" style="width:176px;" placeholder="擅长 (深度讨论,调研)" />
             <button id="btnAddRes" class="btn">添加</button>
           </div>
         </div>
@@ -495,13 +516,27 @@
             <div class="res-card">
               <div class="res-card-top">
                 <span class="res-name" title="${esc(r.title)}">${esc(r.title)}</span>
-                <span class="kind-tag">${esc(r.kind === "app" ? "应用" : r.kind === "web" ? "网页" : r.kind === "folder" ? "文件夹" : "文件")}</span>
+                <div style="display:flex;gap:4px;align-items:center;">
+                  ${r.supportsContextHandoff ? `<span class="kind-tag" style="color:var(--digital);border-color:rgba(117,243,219,0.35);">可接力</span>` : ""}
+                  <span class="kind-tag">${esc(r.kind === "app" ? "应用" : r.kind === "web" ? "网页" : r.kind === "folder" ? "文件夹" : "文件")}</span>
+                </div>
               </div>
               <div class="res-path" title="${esc(r.path)}">${esc(r.path)}</div>
+              ${(r.strengths || []).length > 0
+                ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px;">${r.strengths.slice(0, 4).map((st) => `<span class="kind-tag" style="font-size:10.5px;color:#b8d7ff;">${esc(st)}</span>`).join("")}</div>`
+                : ""}
               <div class="res-foot">
-                <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
-                  <input type="checkbox" data-res-share="${esc(r.id)}" ${r.shareWithAi ? "checked" : ""} /> AI 可知晓
-                </label>
+                <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:11.5px;">
+                  <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+                    <input type="checkbox" data-res-owned="${esc(r.id)}" ${r.ownedOrAvailable !== false ? "checked" : ""} /> 已拥有
+                  </label>
+                  <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+                    <input type="checkbox" data-res-handoff="${esc(r.id)}" ${r.supportsContextHandoff ? "checked" : ""} /> 可接力
+                  </label>
+                  <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+                    <input type="checkbox" data-res-share="${esc(r.id)}" ${r.shareWithAi ? "checked" : ""} /> AI可知
+                  </label>
+                </div>
                 <div style="display:flex;gap:6px;">
                   <button class="btn" style="padding:2px 8px;font-size:11px;" data-open-res="${esc(r.path)}" data-open-id="${esc(r.id)}">打开</button>
                   <button class="btn danger" style="padding:2px 8px;font-size:11px;" data-del-res="${esc(r.id)}">移除</button>
@@ -603,16 +638,16 @@
       const runs = state.recentActionRuns || [];
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>关于 Helix v0.17</h2>
-          <p>人的数字延伸 · 分级深度感知（UIA + 按需单帧视觉）、多会话可编辑标题、零闪屏与双螺旋状态联动</p>
+          <h2>关于 Helix v0.18</h2>
+          <p>个人资源协调与上下文接力层 · 轻事直答、重事引路、外派接力与回流沉淀闭环</p>
         </div>
         <div class="card">
-          <div class="card-title">v0.17 核心升级</div>
+          <div class="card-title">v0.18 核心升级</div>
           <ul style="margin-left:18px;font-size:12.5px;color:var(--text-secondary);line-height:1.8;">
-            <li><strong>分级深度感知（Tier 1 UIA + Tier 2 按需单帧视觉）</strong>：唤醒瞬间无感读懂浏览器网址、零剪贴板污染的选中文本与焦点段落；遇到图表或画面时才按需抓取单帧目标窗口，自动屏蔽密码框</li>
-            <li><strong>Sense Whisper 透明感知条</strong>：输入框上方一行呈现当前感知来源，一键 <code>✕</code> 本轮暂停附带感知，隐私边界完全透明可控</li>
-            <li><strong>多会话独立归档 &amp; 标题随时可改</strong>：右上角 <code>+</code> 开启新会话而非清空历史；顶部栏支持直接内联改名、抽屉切换与搜索，不同会话上下文严格隔离</li>
-            <li><strong>零闪屏 &amp; 统一双螺旋联动</strong>：DWM Cloak + 固定舞台 <code>SetWindowRgn</code>，11 种权威阶段实时驱动双螺旋与受控行动校验闭环</li>
+            <li><strong>个人资源能力画像</strong>：只推荐你实际拥有的工具（Gemini / NotebookLM / ChatGPT / Antigravity / PubMed 等），清晰标注擅长场景与接力能力</li>
+            <li><strong>轻重分流 &amp; 一键上下文接力（Handoff）</strong>：小问题 Helix 直接答；深度探讨、教材梳理、文献检索自动打包当前 Matter 与感知上下文写入剪贴板（SHA-256 校验）并一键打开最合适工具，无需配高价 API 也能用</li>
+            <li><strong>轻回流沉淀 &amp; 下一步资源指导</strong>：从外部工具切回时轻声提示沉淀结论（支持剪贴板/选文归档或记一句），自动更新 Matter 并推荐下一个承接工具</li>
+            <li><strong>分级深度感知 + 多会话可改标题 + 零闪屏双螺旋</strong>：保留 Tier 1 UIA / Tier 2 按需视觉、Sense Whisper 透明排除条与 11 态双螺旋联动</li>
           </ul>
         </div>
         <div class="card">
@@ -626,7 +661,7 @@
         <div class="card">
           <div class="card-title">最近受控行动与验证记录（${runs.length} 次 · 不记录剪贴板正文）</div>
           ${runs.length === 0
-            ? `<div style="font-size:12px;color:var(--text-muted);">暂无行动执行记录。可在输入栏说「我要开发下一代了」触发意图即准备闭环。</div>`
+            ? `<div style="font-size:12px;color:var(--text-muted);">暂无行动执行记录。可在输入栏说「深入讨论一下这个」或「我要开发下一代了」触发受控接力与验证闭环。</div>`
             : runs.slice(-5).reverse().map((r) => `
               <div class="list-item">
                 <div style="min-width:0;flex:1;">
@@ -781,9 +816,15 @@
     document.getElementById("btnAddRes")?.addEventListener("click", () => {
       const title = document.getElementById("newResTitle").value.trim();
       const path = document.getElementById("newResPath").value.trim();
-      const usageNote = document.getElementById("newResNote").value.trim();
+      const strengths = document.getElementById("newResStrengths")?.value?.trim() || "";
       if (!path) return;
-      send({ action: "addResource", title, path, usageNote });
+      send({ action: "addResource", title, path, strengths });
+    });
+    contentPane.querySelectorAll("[data-res-owned]").forEach((el) => {
+      el.addEventListener("change", () => send({ action: "updateResource", id: el.dataset.resOwned, ownedOrAvailable: el.checked }));
+    });
+    contentPane.querySelectorAll("[data-res-handoff]").forEach((el) => {
+      el.addEventListener("change", () => send({ action: "updateResource", id: el.dataset.resHandoff, supportsContextHandoff: el.checked }));
     });
     contentPane.querySelectorAll("[data-res-share]").forEach((el) => {
       el.addEventListener("change", () => send({ action: "updateResource", id: el.dataset.resShare, shareWithAi: el.checked }));

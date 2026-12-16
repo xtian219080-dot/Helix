@@ -18,6 +18,7 @@
   const inlineDrawer = document.getElementById("inlineDrawer");
   const stateInspector = document.getElementById("stateInspector");
   const sessionDrawer = document.getElementById("sessionDrawer");
+  const handoffReturnBar = document.getElementById("handoffReturnBar");
   const senseWhisper = document.getElementById("senseWhisper");
   const btnSessionPicker = document.getElementById("btnSessionPicker");
   const sessionTitleText = document.getElementById("sessionTitleText");
@@ -59,16 +60,22 @@
       deepSenseUiaEnabled: true,
       deepSenseVisionEnabled: true
     },
-    resources: [],
+    resources: isNative ? [] : [
+      { id: "r-gemini", title: "Gemini", path: "https://gemini.google.com/", kind: "web", strengths: ["深度讨论", "联网调研", "长文理解"], supportsContextHandoff: true, ownedOrAvailable: true },
+      { id: "r-nlm", title: "NotebookLM", path: "https://notebooklm.google.com/", kind: "web", strengths: ["教材梳理", "多文档问答", "复习卡片"], supportsContextHandoff: true, ownedOrAvailable: true },
+      { id: "r-chatgpt", title: "ChatGPT", path: "https://chatgpt.com/", kind: "web", strengths: ["方案讨论", "创意头脑风暴", "写作润色"], supportsContextHandoff: true, ownedOrAvailable: true }
+    ],
+    handoffRecords: [],
+    pendingHandoffReturn: null,
     sessions: [
       { id: "s-demo-1", title: "神经系统解剖复习", matterId: "matter-helix-next", preview: "皮质脊髓侧束在延髓锥体交叉", messageCount: 2, updatedAtUtc: new Date().toISOString() },
-      { id: "s-demo-2", title: "Helix v0.17 深度感知", matterId: "matter-helix-next", preview: "Tier 1 UIA 与多会话抽屉", messageCount: 0, updatedAtUtc: new Date().toISOString() }
+      { id: "s-demo-2", title: "Helix v0.18 资源接力", matterId: "matter-helix-next", preview: "Gemini 讨论与回流沉淀", messageCount: 0, updatedAtUtc: new Date().toISOString() }
     ],
     activeSessionId: "s-demo-1",
     messages: [],
     memoryNotes: [],
     matters: [
-      { id: "matter-helix-next", title: "Helix 下一代开发", status: "active", goal: "零闪屏、双螺旋状态联动、受控上下文与意图即准备" }
+      { id: "matter-helix-next", title: "Helix 下一代开发", status: "active", goal: "资源调度、上下文接力与回流沉淀" }
     ],
     activeMatterId: "matter-helix-next",
     pulseSnapshot: isNative ? null : { valid: true, appName: "Chrome", windowTitle: "系统解剖学 · 神经系统" },
@@ -152,6 +159,7 @@
   let sessionDrawerOpen = false;
   let sessionFilter = "";
   let excludeSenseForTurn = false;
+  let handoffManualInputOpen = false;
   let attachments = [];
   let quotedText = "";
 
@@ -420,28 +428,88 @@
       `</div>`;
   }
 
+  function renderHandoffReturnBar() {
+    if (!handoffReturnBar) return;
+    const pending = appState.pendingHandoffReturn;
+    if (mode === "idle" || !pending || pending.status !== "dispatched") {
+      handoffReturnBar.classList.remove("visible");
+      handoffReturnBar.innerHTML = "";
+      handoffManualInputOpen = false;
+      return;
+    }
+
+    handoffReturnBar.classList.add("visible");
+    const mins = pending.durationSeconds >= 60 ? `（约 ${Math.round(pending.durationSeconds / 60)} 分钟）` : "";
+    const matterPart = pending.matterTitle ? `沉淀到「${pending.matterTitle}」` : "沉淀到当前事情";
+
+    handoffReturnBar.innerHTML =
+      `<div class="hrb-top">` +
+        `<span class="hrb-title" title="${HelixMarkdown.escapeHtml(pending.intentSummary || "")}">↩ 刚转交「${HelixMarkdown.escapeHtml(pending.resourceTitle)}」${mins} · ${HelixMarkdown.escapeHtml(matterPart)}？</span>` +
+        `<div class="hrb-acts">` +
+          `<button class="hrb-btn primary" data-hrb-clip="${HelixMarkdown.escapeHtml(pending.id)}" title="读取你刚复制或选中的结论直接归档">剪贴板/选文归档</button>` +
+          `<button class="hrb-btn" data-hrb-manual="1">记一句</button>` +
+          `<button class="sw-x" data-hrb-dismiss="${HelixMarkdown.escapeHtml(pending.id)}" title="本次暂不记录">✕</button>` +
+        `</div>` +
+      `</div>` +
+      (handoffManualInputOpen
+        ? `<div class="hrb-input-row">` +
+            `<input id="hrbManualInput" class="hrb-input" placeholder="输入刚才在 ${HelixMarkdown.escapeHtml(pending.resourceTitle)} 讨论的核心结论后回车…" />` +
+            `<button class="hrb-btn primary" data-hrb-save="${HelixMarkdown.escapeHtml(pending.id)}">沉淀并看下一步</button>` +
+          `</div>`
+        : "");
+
+    if (handoffManualInputOpen) {
+      const inp = document.getElementById("hrbManualInput");
+      if (inp) {
+        inp.focus();
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.isComposing) return;
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            const val = inp.value.trim();
+            if (val) {
+              handoffManualInputOpen = false;
+              sendToHost({ action: "distillHandoff", id: pending.id, source: "manual", text: val });
+            }
+          } else if (ev.key === "Escape") {
+            ev.preventDefault();
+            handoffManualInputOpen = false;
+            renderHandoffReturnBar();
+            updateTargetHeight();
+          }
+        });
+      }
+    }
+  }
+
   function computeAwakeTargetHeight() {
     const whisperOpen = senseWhisper && senseWhisper.classList.contains("visible");
+    const returnBarOpen = handoffReturnBar && handoffReturnBar.classList.contains("visible");
+    const drawerOpen = inlineDrawer.classList.contains("open");
+    const maxStageH = Math.max(400, (stageBackdrop.clientHeight || 620) - STAGE_PAD_BOTTOM - 16);
+    const drawerH = drawerOpen ? Math.min(380, Math.max(116, (inlineDrawer.scrollHeight || 140) + 24)) : 0;
     if (mode === "input") {
-      let h = 76;
-      if (whisperOpen) h += 30;
+      let h = 80;
+      if (whisperOpen) h += 32;
+      if (returnBarOpen) h += handoffManualInputOpen ? 76 : 44;
       if (attachments.length > 0 || quotedText) h += 38;
       if (plusOpen) h += plusUrlRow.classList.contains("open") ? 180 : 142;
-      if (inlineDrawer.classList.contains("open")) h += 108;
+      if (drawerOpen) h += drawerH;
       if (inspectorOpen || sessionDrawerOpen) h += 250;
       const lines = Math.min(3, Math.max(1, promptInput.value.split("\n").length));
       h += (lines - 1) * 20;
-      return Math.min(480, h);
+      return Math.min(maxStageH, h);
     }
-    const maxH = Math.max(360, (stageBackdrop.clientHeight || 620) - STAGE_PAD_BOTTOM - 16);
+    const maxH = maxStageH;
     if (chatExpandedTall || inspectorOpen || sessionDrawerOpen) return Math.min(580, maxH);
     const msgCount = appState.messages.length;
     const totalChars = appState.messages.reduce((acc, m) => acc + (m.content?.length || 0), 0);
     let h = 320 + Math.min(240, msgCount * 38 + Math.floor(totalChars / 18));
     if (whisperOpen) h += 26;
+    if (returnBarOpen) h += handoffManualInputOpen ? 72 : 38;
     if (attachments.length > 0 || quotedText) h += 36;
     if (plusOpen) h += 136;
-    if (inlineDrawer.classList.contains("open")) h += 98;
+    if (drawerOpen) h += Math.min(240, drawerH);
     return Math.max(350, Math.min(maxH, h));
   }
 
@@ -490,6 +558,7 @@
     } else {
       gatePanel.classList.remove("is-chat", "chat-visible");
     }
+    renderHandoffReturnBar();
     renderSenseWhisper();
     if (prefill) promptInput.value = prefill;
     updateTargetHeight();
@@ -505,6 +574,7 @@
     plusOpen = false;
     inspectorOpen = false;
     sessionDrawerOpen = false;
+    handoffManualInputOpen = false;
     commitInlineRename(false);
     stateInspector.classList.remove("open");
     sessionDrawer.classList.remove("open");
@@ -514,6 +584,7 @@
     inlineDrawer.classList.remove("open");
     gatePanel.classList.remove("chat-visible", "ui-visible");
     mode = "idle";
+    renderHandoffReturnBar();
     renderSenseWhisper();
     targetMorphT = 0;
     targetPanelH = IDLE_CAPSULE_H;
@@ -688,7 +759,9 @@
   function openInlineDrawer(html) {
     inlineDrawer.innerHTML = html;
     inlineDrawer.classList.add("open");
+    inlineDrawer.scrollTop = 0;
     updateTargetHeight();
+    requestAnimationFrame(() => updateTargetHeight());
   }
 
   function closeInlineDrawer() {
@@ -1083,8 +1156,50 @@
     if (link) { e.preventDefault(); sendToHost({ action: "directOpenResource", path: link.dataset.openUrl }); }
   });
 
+  if (handoffReturnBar) {
+    handoffReturnBar.addEventListener("click", (e) => {
+      const clipBtn = e.target.closest("[data-hrb-clip]");
+      if (clipBtn) {
+        handoffManualInputOpen = false;
+        sendToHost({ action: "distillHandoff", id: clipBtn.dataset.hrbClip, source: "clipboard_or_selection" });
+        return;
+      }
+      if (e.target.closest("[data-hrb-manual]")) {
+        handoffManualInputOpen = !handoffManualInputOpen;
+        renderHandoffReturnBar();
+        updateTargetHeight();
+        return;
+      }
+      const saveBtn = e.target.closest("[data-hrb-save]");
+      if (saveBtn) {
+        const val = document.getElementById("hrbManualInput")?.value?.trim() || "";
+        if (!val) return;
+        handoffManualInputOpen = false;
+        sendToHost({ action: "distillHandoff", id: saveBtn.dataset.hrbSave, source: "manual", text: val });
+        return;
+      }
+      const disBtn = e.target.closest("[data-hrb-dismiss]");
+      if (disBtn) {
+        handoffManualInputOpen = false;
+        sendToHost({ action: "dismissHandoff", id: disBtn.dataset.hrbDismiss });
+      }
+    });
+  }
+
   inlineDrawer.addEventListener("click", (e) => {
     if (e.target.closest("[data-close-drawer]")) { closeInlineDrawer(); return; }
+    const handoffBtn = e.target.closest("[data-handoff-res]");
+    if (handoffBtn) {
+      sendToHost({
+        action: "executeHandoff",
+        resourceId: handoffBtn.dataset.handoffRes,
+        stage: handoffBtn.dataset.handoffStage || "understand",
+        query: handoffBtn.dataset.handoffQuery ? decodeURIComponent(handoffBtn.dataset.handoffQuery) : "",
+        excludeAmbientSense: excludeSenseForTurn
+      });
+      closeInlineDrawer();
+      return;
+    }
     const openBtn = e.target.closest("[data-open-path]");
     if (openBtn) {
       sendToHost({ action: "directOpenResource", path: openBtn.dataset.openPath, id: openBtn.dataset.openId || null });
@@ -1140,14 +1255,15 @@
         applyAppearance();
         updateSendButtonIcon();
         updateSessionHeader();
+        renderHandoffReturnBar();
         renderSenseWhisper();
         if (msg.payload && msg.payload.runtime) {
           applyAuthoritativeRuntime(msg.payload.runtime, msg.payload.visual);
         }
         if (mode === "chat") {
           renderMessages();
-          updateTargetHeight();
         }
+        if (mode !== "idle") updateTargetHeight();
         if (sessionDrawerOpen) renderSessionDrawer();
         if (inspectorOpen) renderStateInspector();
         if (!hasReceivedHostState) {
@@ -1266,6 +1382,55 @@
   }
 
   function handleInlineAction(msg) {
+    if (msg.kind === "handoff_suggest") {
+      const recs = msg.recommendations || [];
+      const encodedQ = encodeURIComponent(msg.query || "");
+      const cardsHtml = recs.map((r, idx) =>
+        `<div class="handoff-rec-card">` +
+          `<div class="handoff-rec-head">` +
+            `<span class="handoff-rec-name">✦ ${HelixMarkdown.escapeHtml(r.resourceTitle)} · ${HelixMarkdown.escapeHtml(r.stageLabel || "推荐资源")}</span>` +
+            `<button class="pill-action ${idx === 0 ? "primary" : ""}" style="padding:3px 10px;font-size:11.5px;" data-handoff-res="${HelixMarkdown.escapeHtml(r.resourceId)}" data-handoff-stage="${HelixMarkdown.escapeHtml(r.stage || "understand")}" data-handoff-query="${encodedQ}">一键带上下文去 ${HelixMarkdown.escapeHtml(r.resourceTitle)}</button>` +
+          `</div>` +
+          ((r.strengths || []).length > 0
+            ? `<div class="handoff-strength-row">${r.strengths.slice(0, 3).map((s) => `<span class="handoff-strength-tag">${HelixMarkdown.escapeHtml(s)}</span>`).join("")}</div>`
+            : "") +
+          `<div class="handoff-rec-reason">${HelixMarkdown.escapeHtml(r.reason || "")}</div>` +
+          (r.contextSummary ? `<div class="handoff-ctx-preview">携带背景：${HelixMarkdown.escapeHtml(r.contextSummary)}</div>` : "") +
+        `</div>`
+      ).join("");
+
+      openInlineDrawer(
+        `<div class="inline-drawer-head"><span>${HelixMarkdown.escapeHtml(msg.headline || "建议合理利用你已有的专属工具")}</span><button class="msg-act-btn" data-close-drawer="1">✕</button></div>` +
+        cardsHtml +
+        `<div class="inline-drawer-list">` +
+          `<button class="pill-action" data-ask-ai="${encodedQ}">先就在 Helix 里聊</button>` +
+          `<button class="pill-action" data-open-tab="resources">管理我的资源能力</button>` +
+        `</div>`
+      );
+      return;
+    }
+    if (msg.kind === "handoff_next_step") {
+      const next = msg.nextRecommendation;
+      const nextCardHtml = next
+        ? `<div class="handoff-rec-card">` +
+            `<div class="handoff-rec-head">` +
+              `<span class="handoff-rec-name">下一步推荐 · ${HelixMarkdown.escapeHtml(next.resourceTitle)}（${HelixMarkdown.escapeHtml(next.stageLabel || "")}）</span>` +
+              `<button class="pill-action primary" style="padding:3px 10px;font-size:11.5px;" data-handoff-res="${HelixMarkdown.escapeHtml(next.resourceId)}" data-handoff-stage="${HelixMarkdown.escapeHtml(next.stage || "organize")}" data-handoff-query="${encodeURIComponent(msg.summaryLine || "")}">一键接力去 ${HelixMarkdown.escapeHtml(next.resourceTitle)}</button>` +
+            `</div>` +
+            `<div class="handoff-rec-reason">${HelixMarkdown.escapeHtml(next.reason || "")}</div>` +
+          `</div>`
+        : "";
+      openInlineDrawer(
+        `<div class="inline-drawer-head"><span>✓ 结论已沉淀到「${HelixMarkdown.escapeHtml(msg.matterTitle || "当前事情")}」</span><button class="msg-act-btn" data-close-drawer="1">✕</button></div>` +
+        `<div class="handoff-ctx-preview">已归档：${HelixMarkdown.escapeHtml(msg.summaryLine || "")}</div>` +
+        nextCardHtml +
+        `<div class="inline-drawer-list">` +
+          `<button class="pill-action" data-ask-ai="${encodeURIComponent("基于刚才沉淀的结论，给我出 2 道小测题检查我是否真懂了")}">在 Helix 里自测一下</button>` +
+          `<button class="pill-action" data-close-drawer="1">知道了</button>` +
+        `</div>`
+      );
+      return;
+    }
     if (msg.kind === "disambiguate") {
       openInlineDrawer(
         `<div class="inline-drawer-head"><span>${HelixMarkdown.escapeHtml(msg.reason)}</span><button class="msg-act-btn" data-close-drawer="1">✕</button></div>` +
@@ -1735,8 +1900,89 @@
       showToast("已附带「Chrome」单帧窗口画面（仅本轮有效）");
       return;
     }
+    if (payload.action === "executeHandoff") {
+      const target = (appState.resources || []).find((r) => r.id === payload.resourceId) || { id: payload.resourceId, title: "Gemini", path: "https://gemini.google.com/" };
+      const rec = {
+        id: "ho-demo-" + Date.now(),
+        matterTitle: "神经系统解剖复习",
+        resourceId: target.id,
+        resourceTitle: target.title,
+        stage: payload.stage || "understand",
+        intentSummary: payload.query || "深度讨论当前主题",
+        durationSeconds: 180,
+        status: "dispatched",
+        clipboardVerified: true
+      };
+      appState.handoffRecords.push(rec);
+      appState.pendingHandoffReturn = rec;
+      applyAuthoritativeRuntime({
+        ...runtimeState,
+        phase: "success",
+        action: { status: "succeeded", label: `上下文接力 → ${target.title}`, currentStep: 4, totalSteps: 4, progress: 1.0, verificationSummary: "剪贴板 SHA-256 校验通过" },
+        revision: runtimeState.revision + 1,
+        updatedAtUtc: new Date().toISOString(),
+        source: "action_executor"
+      });
+      onHostMessage({ type: "state", payload: { pendingHandoffReturn: rec, handoffRecords: [...appState.handoffRecords] } });
+      onHostMessage({ type: "actionExecuted", text: `已发起打开 ${target.title}，上下文提示词已复制并校验（切过去 Ctrl+V 即可）。`, collapse: false });
+      return;
+    }
+    if (payload.action === "distillHandoff") {
+      const text = payload.text || "皮质脊髓侧束在延髓锥体交叉，脊髓半切引起同侧平面以下硬瘫。";
+      if (appState.pendingHandoffReturn) {
+        appState.pendingHandoffReturn.status = "distilled";
+        appState.pendingHandoffReturn.distilledTakeaway = text;
+      }
+      const prev = appState.pendingHandoffReturn;
+      appState.pendingHandoffReturn = null;
+      onHostMessage({ type: "state", payload: { pendingHandoffReturn: null, handoffRecords: [...appState.handoffRecords] } });
+      onHostMessage({
+        type: "inlineAction",
+        kind: "handoff_next_step",
+        summaryLine: text,
+        matterTitle: prev?.matterTitle || "神经系统解剖复习",
+        guidance: "结论已沉淀，下一步建议转交 NotebookLM 整理复习卡片。",
+        nextRecommendation: {
+          resourceId: "r-nlm",
+          resourceTitle: "NotebookLM",
+          resourcePath: "https://notebooklm.google.com/",
+          stage: "organize",
+          stageLabel: "资料归纳与沉淀",
+          strengths: ["教材梳理", "多文档问答", "复习卡片"],
+          reason: "NotebookLM 更擅长「教材梳理 · 多文档问答 · 复习卡片」，可承接刚才在 Gemini 的讨论结论"
+        }
+      });
+      return;
+    }
+    if (payload.action === "dismissHandoff") {
+      appState.pendingHandoffReturn = null;
+      onHostMessage({ type: "state", payload: { pendingHandoffReturn: null } });
+      return;
+    }
     if (payload.action === "submitInput") {
       const q = payload.text || "";
+      if (!payload.forceAi && (q.includes("深入讨论") || q.includes("深度讨论") || q.includes("Gemini") || q.includes("整理教材") || q.includes("NotebookLM"))) {
+        const isNlm = q.includes("整理") || q.includes("NotebookLM");
+        const recs = isNlm
+          ? [
+              { resourceId: "r-nlm", resourceTitle: "NotebookLM", stage: "organize", stageLabel: "资料归纳与沉淀", strengths: ["教材梳理", "多文档问答", "复习卡片"], reason: "NotebookLM 更擅长「教材梳理 · 多文档问答 · 复习卡片」，比在小浮窗硬聊效果更好", contextSummary: "事情：神经系统解剖复习 + 选中文本(42字) + 当前网页 + 你的当前问题" },
+              { resourceId: "r-gemini", resourceTitle: "Gemini", stage: "understand", stageLabel: "深度理解讨论", strengths: ["深度讨论", "联网调研", "长文理解"], reason: "Gemini 更擅长「深度讨论 · 联网调研 · 长文理解」", contextSummary: "事情：神经系统解剖复习 + 你的当前问题" }
+            ]
+          : [
+              { resourceId: "r-gemini", resourceTitle: "Gemini", stage: "understand", stageLabel: "深度理解讨论", strengths: ["深度讨论", "联网调研", "长文理解"], reason: "Gemini 更擅长「深度讨论 · 联网调研 · 长文理解」，比在小浮窗硬聊效果更好、且直接复用你已有资源", contextSummary: "事情：神经系统解剖复习 + 选中文本(42字) + 当前网页 + 你的当前问题" },
+              { resourceId: "r-nlm", resourceTitle: "NotebookLM", stage: "organize", stageLabel: "资料归纳与沉淀", strengths: ["教材梳理", "多文档问答", "复习卡片"], reason: "NotebookLM 更擅长围绕整本教材与课程资料做系统梳理", contextSummary: "事情：神经系统解剖复习 + 选中文本(42字) + 你的当前问题" }
+            ];
+        onHostMessage({
+          type: "inlineAction",
+          kind: "handoff_suggest",
+          headline: "这件事更适合交给你的专属工具来深度处理（Helix 已备好上下文）",
+          query: q,
+          stage: recs[0].stage,
+          matterTitle: "神经系统解剖复习",
+          recommendations: recs
+        });
+        return;
+      }
       if (q.includes("下一代") || q.includes("Antigravity") || q.toLowerCase().includes("helix")) {
         const rev0 = runtimeState.revision + 1;
         applyAuthoritativeRuntime({
@@ -1815,7 +2061,7 @@
       onHostMessage({ type: "chatStarted", sessionId: sid, sessionTitle: curSess?.title, userMessage: uMsg, assistantMessage: aMsg });
       const sample = payload.excludeAmbientSense
         ? `已尊重你的设置，**本轮未附带任何应用/屏幕感知**，仅基于你的输入和当前独立对话回答。\n\n- 你随时可点击顶部标题旁的 **✎** 修改对话标题，或点 **▾** 切换/新建独立对话。`
-        : `已通过 **${senseBadge}** 与 **当前独立对话受控上下文（642 / 3200 tokens）** 理解你在看的内容。\n\n- 点顶部 **▾** 可切换历史对话，点 **✎** 可随时改标题\n- 点输入框上方感知条右侧的 **✕** 可单轮关闭感知附带`;
+        : `已通过 **${senseBadge}** 与 **当前独立对话受控上下文（642 / 3200 tokens）** 理解你在看的内容。\n\n- 输入「深入讨论一下…」体验一键上下文接力到 Gemini\n- 点顶部 **▾** 切换独立会话，点 **✎** 随时改标题`;
       let pos = 0;
       const iv = setInterval(() => {
         const step = sample.slice(pos, pos + 6);
@@ -1862,6 +2108,7 @@
 
   updatePhaseIndicatorUi();
   updateSessionHeader();
+  renderHandoffReturnBar();
   renderSenseWhisper();
   applyAppearance();
   renderFrame(performance.now());

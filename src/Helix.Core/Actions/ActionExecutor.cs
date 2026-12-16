@@ -365,6 +365,175 @@ public sealed class ActionExecutor
         return (false, "剪贴板重试后仍未通过校验，提示词已保留。");
     }
 
+    /// <summary>
+    /// Universal verified handoff for ANY authorized LinkResource (e.g. Gemini, NotebookLM, ChatGPT, Antigravity, PubMed).
+    /// Copies the tailored context prompt with SHA-256 read-back verification, launches the authorized resource,
+    /// verifies process/browser honestly, and records a HandoffRecord for later Return-to-Matter distillation.
+    /// </summary>
+    public async Task<(ActionRun Run, Helix.Core.Dispatch.HandoffRecord? Record)> ExecuteHandoffAsync(
+        HelixState state,
+        LinkResource resource,
+        HelixMatter? matter,
+        string stage,
+        string intentSummary,
+        string handoffPrompt,
+        CancellationToken ct = default)
+    {
+        var run = new ActionRun
+        {
+            IntentText = intentSummary,
+            MatterId = matter?.Id ?? "",
+            MatterTitle = matter?.Title ?? "通用协作",
+            TargetToolName = resource.Title,
+            TargetResourceId = resource.Id,
+            Status = "running",
+            Steps =
+            [
+                new ActionStep { Kind = ActionStepKind.WriteClipboard, Label = "写入上下文接力提示词到剪贴板", RiskLevel = ActionRiskLevel.Low, TimeoutMs = 2000 },
+                new ActionStep { Kind = ActionStepKind.VerifyClipboard, Label = "读回校验剪贴板 SHA-256 摘要", RiskLevel = ActionRiskLevel.Low, TimeoutMs = 1500 },
+                new ActionStep { Kind = ActionStepKind.LaunchAuthorizedApp, Label = $"从已授权目录打开 {resource.Title}", RiskLevel = ActionRiskLevel.Low, TimeoutMs = 4500 },
+                new ActionStep { Kind = ActionStepKind.VerifyAppRunning, Label = $"校验 {resource.Title} 打开状态", RiskLevel = ActionRiskLevel.Low, TimeoutMs = 4000 }
+            ]
+        };
+
+        string hashHex = ComputeSha256Hex(handoffPrompt);
+        run.GeneratedContentLength = handoffPrompt.Length;
+        run.GeneratedContentSha256Prefix = hashHex[..12];
+        run.PreservedClipboardContent = handoffPrompt;
+
+        bool clipVerified = false;
+        bool clipUnverified = false;
+        bool appVerified = false;
+        bool appUnverified = false;
+
+        try
+        {
+            // Step 1: Write clipboard
+            var s0 = run.Steps[0];
+            s0.StartedAtUtc = DateTimeOffset.UtcNow;
+            s0.Status = ActionStepStatus.Running;
+            PublishActionRuntime(run, HelixPhase.Acting, s0.Label, 0);
+            var w = await _env.WriteClipboardTextAsync(handoffPrompt, ct);
+            s0.FinishedAtUtc = DateTimeOffset.UtcNow;
+            if (!w.Written)
+            {
+                s0.Status = ActionStepStatus.Failed;
+                s0.ErrorMessage = w.Error ?? "剪贴板写入失败";
+                SkipRemaining(run, 1);
+                return (FinalizeRun(run, "failed", $"上下文提示词写入剪贴板失败（{s0.ErrorMessage}），提示词已保留可重试。", s0.ErrorMessage, HelixPhase.Error), null);
+            }
+            s0.Status = ActionStepStatus.Succeeded;
+            s0.VerificationDetail = $"已写入 {handoffPrompt.Length} 字符";
+
+            // Step 2: Verify clipboard read-back SHA-256
+            var s1 = run.Steps[1];
+            s1.StartedAtUtc = DateTimeOffset.UtcNow;
+            s1.Status = ActionStepStatus.Verifying;
+            PublishActionRuntime(run, HelixPhase.Verifying, s1.Label, 1);
+            var rb = await _env.ReadBackClipboardHashAsync(ct);
+            s1.FinishedAtUtc = DateTimeOffset.UtcNow;
+            if (!rb.Supported)
+            {
+                clipUnverified = true;
+                s1.Status = ActionStepStatus.Unverified;
+                s1.VerificationDetail = rb.Detail;
+            }
+            else if (rb.HasText && rb.Length == handoffPrompt.Length &&
+                     string.Equals(rb.Sha256Hex, hashHex, StringComparison.OrdinalIgnoreCase))
+            {
+                clipVerified = true;
+                s1.Status = ActionStepStatus.Succeeded;
+                s1.VerificationDetail = $"剪贴板 SHA256:{hashHex[..8]} 校验通过";
+            }
+            else
+            {
+                s1.Status = ActionStepStatus.Failed;
+                s1.ErrorMessage = "剪贴板读回与目标提示词不一致";
+                SkipRemaining(run, 2);
+                return (FinalizeRun(run, "partial", "剪贴板写入未通过校验，提示词已保留可重试。", s1.ErrorMessage, HelixPhase.Error), null);
+            }
+
+            // Step 3: Launch authorized resource
+            var s2 = run.Steps[2];
+            s2.StartedAtUtc = DateTimeOffset.UtcNow;
+            s2.Status = ActionStepStatus.Running;
+            PublishActionRuntime(run, HelixPhase.Acting, s2.Label, 2);
+            var launch = await _env.LaunchAuthorizedResourceAsync(resource, ct);
+            s2.FinishedAtUtc = DateTimeOffset.UtcNow;
+            if (!launch.Invoked)
+            {
+                s2.Status = ActionStepStatus.Failed;
+                s2.ErrorMessage = launch.Error ?? launch.Detail;
+                SkipRemaining(run, 3);
+                return (FinalizeRun(run, "partial", $"上下文提示词已复制，但 {resource.Title} 打开失败（{s2.ErrorMessage}）。", s2.ErrorMessage, HelixPhase.Error), null);
+            }
+            s2.Status = ActionStepStatus.Succeeded;
+            s2.VerificationDetail = launch.Detail;
+
+            // Step 4: Verify launch honestly
+            var s3 = run.Steps[3];
+            s3.StartedAtUtc = DateTimeOffset.UtcNow;
+            s3.Status = ActionStepStatus.Verifying;
+            PublishActionRuntime(run, HelixPhase.Verifying, s3.Label, 3);
+            var ver = await _env.VerifyAppRunningAsync(resource, s3.TimeoutMs, ct);
+            s3.FinishedAtUtc = DateTimeOffset.UtcNow;
+            if (ver.Verified)
+            {
+                appVerified = true;
+                s3.Status = ActionStepStatus.Succeeded;
+                s3.VerificationDetail = ver.Detail;
+            }
+            else if (ver.Unverified)
+            {
+                appUnverified = true;
+                s3.Status = ActionStepStatus.Unverified;
+                s3.VerificationDetail = ver.Detail;
+            }
+            else
+            {
+                s3.Status = ActionStepStatus.Failed;
+                s3.ErrorMessage = ver.Detail;
+                return (FinalizeRun(run, "partial", $"提示词已复制并校验，但未检测到 {resource.Title} 窗口（{ver.Detail}）。", ver.Detail, HelixPhase.Error), null);
+            }
+
+            var record = new Helix.Core.Dispatch.HandoffRecord
+            {
+                MatterId = matter?.Id ?? "",
+                MatterTitle = matter?.Title ?? "通用协作",
+                ResourceId = resource.Id,
+                ResourceTitle = resource.Title,
+                ResourcePath = resource.Path,
+                Stage = stage,
+                IntentSummary = intentSummary.Length > 60 ? intentSummary[..60] + "…" : intentSummary,
+                DispatchedAtUtc = DateTimeOffset.UtcNow,
+                Status = "dispatched",
+                ClipboardVerified = clipVerified,
+                PromptSha256Prefix = hashHex[..12]
+            };
+
+            state.HandoffRecords.Add(record);
+            if (state.HandoffRecords.Count > 30)
+                state.HandoffRecords.RemoveRange(0, state.HandoffRecords.Count - 30);
+
+            string clipLabel = clipVerified ? "上下文提示词已复制并校验（切过去 Ctrl+V 即可）" : "上下文提示词已写入（剪贴板未读回校验）";
+            string feedback = appVerified
+                ? $"已打开 {resource.Title}，{clipLabel}。"
+                : $"已发起打开 {resource.Title}（网页/外壳需在浏览器确认），{clipLabel}。";
+            string finalStatus = (appVerified || appUnverified) && (clipVerified || clipUnverified) ? "succeeded" : "partial";
+            var endPhase = clipVerified ? HelixPhase.Success : HelixPhase.Waiting;
+
+            return (FinalizeRun(run, finalStatus, feedback, "", endPhase), record);
+        }
+        catch (OperationCanceledException)
+        {
+            return (FinalizeRun(run, "cancelled", "已取消本次资源接力。", "cancelled", HelixPhase.Awake), null);
+        }
+        catch (Exception ex)
+        {
+            return (FinalizeRun(run, "failed", $"资源接力发生异常：{ex.Message}", ex.Message, HelixPhase.Error), null);
+        }
+    }
+
     public static string ComputeSha256Hex(string text)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(text);

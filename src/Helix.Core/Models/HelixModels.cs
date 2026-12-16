@@ -1,13 +1,14 @@
 using System.Text.Json.Serialization;
 using Helix.Core.Actions;
 using Helix.Core.Context;
+using Helix.Core.Dispatch;
 using Helix.Core.Prime;
 
 namespace Helix.Core.Models;
 
 public sealed class HelixState
 {
-    public string Version { get; set; } = "0.17.0";
+    public string Version { get; set; } = "0.18.0";
     public HelixConfig Config { get; set; } = new();
     public List<LinkResource> Resources { get; set; } = new();
     public List<StrandSession> Sessions { get; set; } = new();
@@ -20,6 +21,7 @@ public sealed class HelixState
     public string? ActiveMatterId { get; set; }
     public List<ContextSnapshot> RecentContextSnapshots { get; set; } = new();
     public List<ActionRun> RecentActionRuns { get; set; } = new();
+    public List<HandoffRecord> HandoffRecords { get; set; } = new();
     public UserAdaptationProfile Adaptation { get; set; } = new();
     public List<AutomationExecutionLog> AutomationLogs { get; set; } = new();
     public MigrationSummary? Migration { get; set; }
@@ -88,6 +90,10 @@ public sealed class LinkResource
     public List<string> Aliases { get; set; } = new();
     public string UsageNote { get; set; } = "";
     public List<string> Tags { get; set; } = new(); // e.g. 医学学习, 编程开发, 动画创作
+    public List<string> Strengths { get; set; } = new(); // e.g. 深度讨论, 联网调研, 教材梳理, 代码开发
+    public List<string> SuitableStages { get; set; } = new(); // explore | understand | organize | build | search | review
+    public bool SupportsContextHandoff { get; set; } = false;
+    public bool OwnedOrAvailable { get; set; } = true;
     public bool ShareWithAi { get; set; } = true;
     public bool AutoDiscovered { get; set; } = false;
     public int UsageCount { get; set; } = 0;

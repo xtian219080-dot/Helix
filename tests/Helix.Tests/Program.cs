@@ -581,6 +581,109 @@ Console.WriteLine("\n=== 11. v0.17 Multi-Session Conversations & Tiered Deep Sen
         "DeleteSession removes target session messages and activates remaining session");
 }
 
+Console.WriteLine("\n=== 12. v0.18 Resource Coordinator Dispatch, Universal Handoff & Return-to-Matter Loop ===");
+{
+    var state = new HelixState();
+    state.Config.PulseEnabled = true;
+    state.Config.WindowTitleEnabled = true;
+    LinkCatalogService.SeedDefaultResources(state);
+    MatterContextAssembler.EnsureDefaultMatters(state);
+    var matter = MatterContextAssembler.CreateMatter(
+        state,
+        "解剖学期末复习",
+        "彻底理解神经系统传导通路并形成复习卡片",
+        ["解剖", "神经", "锥体"],
+        "");
+
+    var deepSnap = new DeepSenseSnapshot
+    {
+        Tier = 1,
+        AppName = "Chrome",
+        WindowTitle = "系统解剖学 · 传导通路",
+        BrowserUrl = "https://example.edu/anatomy/ch18",
+        SelectedText = "皮质脊髓侧束在延髓锥体交叉后下行"
+    };
+
+    // 12a. Profile enrichment assigns Strengths & SupportsContextHandoff to Gemini & NotebookLM
+    var gemini = state.Resources.First(r => r.Title == "Gemini");
+    var nlm = state.Resources.First(r => r.Title == "NotebookLM");
+    Assert(gemini.Strengths.Count > 0 && gemini.SupportsContextHandoff && nlm.SupportsContextHandoff,
+        "Enriches Gemini and NotebookLM with capability Strengths and SupportsContextHandoff");
+
+    // 12b. Light quick question stays inside Helix; heavy deep discussion routes to Gemini
+    var lightPlan = Helix.Core.Dispatch.ResourceDispatchEngine.EvaluateDispatch(
+        state, matter, "锥体交叉在哪", deepSnap, null);
+    Assert(!lightPlan.ShouldSuggestHandoff,
+        "Light quick question stays directly in Helix without unnecessary handoff card");
+
+    var deepPlan = Helix.Core.Dispatch.ResourceDispatchEngine.EvaluateDispatch(
+        state, matter, "我想深入讨论一下皮质脊髓侧束和前束的区别与临床定位意义", deepSnap, null);
+    Assert(deepPlan.ShouldSuggestHandoff && deepPlan.Recommendations.Count > 0 &&
+           deepPlan.Recommendations[0].ResourceTitle == "Gemini",
+        "Heavy deep discussion recommends user's owned Gemini as #1 resource");
+    Assert(deepPlan.Recommendations[0].GeneratedPrompt.Contains("皮质脊髓侧束在延髓锥体交叉后下行") &&
+           deepPlan.Recommendations[0].GeneratedPrompt.Contains("解剖学期末复习"),
+        "Generated Handoff Prompt packages Matter goal and Tier 1 Deep Sense selection");
+
+    // Sense Whisper exclusion strips Deep Sense from Handoff Prompt too
+    var excludedPrompt = Helix.Core.Dispatch.ResourceDispatchEngine.BuildHandoffPrompt(
+        state, matter, gemini, "深入讨论锥体系", deepSnap, null, excludeAmbientSense: true);
+    Assert(!excludedPrompt.Contains("皮质脊髓侧束在延髓锥体交叉后下行"),
+        "Handoff Prompt honors excludeAmbientSense=true privacy boundary");
+
+    // Textbook organization routes to NotebookLM #1
+    var orgPlan = Helix.Core.Dispatch.ResourceDispatchEngine.EvaluateDispatch(
+        state, matter, "帮我整理教材成神经系统复习提纲和复习卡片", deepSnap, null);
+    Assert(orgPlan.ShouldSuggestHandoff && orgPlan.Recommendations[0].ResourceTitle == "NotebookLM",
+        "Textbook organization intent ranks NotebookLM #1");
+
+    // OwnedOrAvailable=false strictly removes tool from dispatch recommendations
+    gemini.OwnedOrAvailable = false;
+    var withoutGemini = Helix.Core.Dispatch.ResourceDispatchEngine.EvaluateDispatch(
+        state, matter, "用 Gemini 深度讨论一下这个", deepSnap, null);
+    Assert(!withoutGemini.Recommendations.Any(r => r.ResourceTitle == "Gemini"),
+        "Never recommends a resource marked OwnedOrAvailable=false");
+    gemini.OwnedOrAvailable = true;
+
+    // 12c. Universal verified handoff execution + zero-leak HandoffRecord
+    var mockEnv = new MockActionEnvironment();
+    var runtimeStore = new HelixRuntimeStore();
+    var exec = new ActionExecutor(mockEnv, runtimeStore);
+    string handoffPrompt = deepPlan.Recommendations[0].GeneratedPrompt;
+    var (handoffRun, handoffRec) = exec.ExecuteHandoffAsync(
+        state, gemini, matter, "understand", "深入讨论皮质脊髓束区别", handoffPrompt).GetAwaiter().GetResult();
+    Assert(handoffRun.Status == "succeeded" && handoffRec is not null && handoffRec.ClipboardVerified && handoffRec.Status == "dispatched",
+        "ExecuteHandoffAsync verifies clipboard SHA-256, launches authorized resource, and logs dispatched HandoffRecord");
+
+    string serializedRec = System.Text.Json.JsonSerializer.Serialize(handoffRec);
+    Assert(!serializedRec.Contains("皮质脊髓侧束在延髓锥体交叉后下行"),
+        "Serialized HandoffRecord NEVER leaks raw clipboard prompt body");
+
+    // Honest context injection when handoff conclusion is NOT synced yet
+    var ctxUnsynced = MatterContextAssembler.AssembleContext(state, "我回来了", null, DateTimeOffset.Now, forcedMatter: matter);
+    Assert(ctxUnsynced.SystemPrompt.Contains("尚未同步") && ctxUnsynced.SystemPrompt.Contains("Gemini"),
+        "MatterContextAssembler honestly marks unsynced external handoff as unverified/unsynced (never hallucinates)");
+
+    // 12d. Return check-in detection, Matter distillation, and rational Next-Step resource guidance
+    handoffRec!.DispatchedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-8);
+    var pending = Helix.Core.Dispatch.ResourceDispatchEngine.DetectPendingReturn(state, null, DateTimeOffset.UtcNow);
+    Assert(pending is not null && pending.Id == handoffRec.Id,
+        "DetectPendingReturn identifies recent dispatched handoff ready for return check-in");
+
+    var distilled = Helix.Core.Dispatch.ResourceDispatchEngine.DistillReturnAndSuggestNext(
+        state, handoffRec, "皮质脊髓侧束占80%在延髓锥体交叉，脊髓半切致同侧损伤平面以下硬瘫。", DateTimeOffset.UtcNow);
+    Assert(distilled.Ok && handoffRec.Status == "distilled" &&
+           matter.Decisions.Any(d => d.Contains("Gemini 讨论沉淀")),
+        "DistillReturnAndSuggestNext persists concise takeaway into linked Matter and marks HandoffRecord distilled");
+    Assert(distilled.NextRecommendation is not null && distilled.NextRecommendation.ResourceTitle == "NotebookLM",
+        "After Gemini (understand), recommends NotebookLM (organize) as rational next resource step");
+
+    // Next context assembly now carries the distilled takeaway honestly!
+    var ctxSynced = MatterContextAssembler.AssembleContext(state, "下一步怎么做", null, DateTimeOffset.Now, forcedMatter: matter);
+    Assert(ctxSynced.SystemPrompt.Contains("脊髓半切致同侧损伤平面以下硬瘫"),
+        "Subsequent context assembly inherits distilled takeaway from external Gemini session");
+}
+
 Console.WriteLine($"\n=== Results: {passed} passed, {failed} failed ===");
 return failed == 0 ? 0 : 1;
 
