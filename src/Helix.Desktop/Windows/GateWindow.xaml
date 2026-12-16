@@ -7,9 +7,10 @@
         ResizeMode="NoResize"
         Topmost="True"
         ShowInTaskbar="False"
+        ShowActivated="False"
         Background="Transparent"
-        Width="84"
-        Height="202"
+        Width="484"
+        Height="620"
         AllowDrop="True">
     <WindowChrome.WindowChrome>
         <WindowChrome GlassFrameThickness="-1" CaptionHeight="0" ResizeBorderThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />

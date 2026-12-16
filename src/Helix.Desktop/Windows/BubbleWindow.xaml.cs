@@ -15,12 +15,16 @@ public partial class BubbleWindow : Window
     private readonly HelixAppController _controller;
     private IntPtr _hwnd;
     private bool _webReady;
+    private bool _revealed;
+    private bool _cloakedViaDwm;
     private ProactiveOffer? _pendingOffer;
 
     public BubbleWindow(HelixAppController controller)
     {
         _controller = controller;
         InitializeComponent();
+
+        WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
 
         SourceInitialized += (_, _) =>
         {
@@ -29,19 +33,31 @@ public partial class BubbleWindow : Window
             Win32Interop.SetWindowLongW(_hwnd, Win32Interop.GWL_EXSTYLE,
                 ex | Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE);
             Win32Interop.EnableTransparentFramelessDwm(_hwnd);
+            _cloakedViaDwm = Win32Interop.SetDwmCloak(_hwnd, true);
             var src = HwndSource.FromHwnd(_hwnd);
             if (src?.CompositionTarget is not null)
                 src.CompositionTarget.BackgroundColor = System.Windows.Media.Colors.Transparent;
+            src?.AddHook(WndProc);
         };
 
         Loaded += OnLoaded;
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == 0x0014 /* WM_ERASEBKGND */)
+        {
+            handled = true;
+            return new IntPtr(1);
+        }
+        return IntPtr.Zero;
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, App.GetWebViewUserDataFolder());
+            var env = await App.GetSharedWebViewEnvironmentAsync();
             await WebView.EnsureCoreWebView2Async(env);
             WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
             WebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
@@ -53,7 +69,17 @@ public partial class BubbleWindow : Window
 
             WebView.CoreWebView2.WebMessageReceived += async (_, args) =>
             {
-                try { await _controller.HandleWebMessageAsync(args.WebMessageAsJson, "bubble"); }
+                try
+                {
+                    using var doc = JsonDocument.Parse(args.WebMessageAsJson);
+                    string action = doc.RootElement.TryGetProperty("action", out var a) ? a.GetString() ?? "" : "";
+                    if (action == "firstPaintReady")
+                    {
+                        RevealAfterFirstPaint();
+                        return;
+                    }
+                    await _controller.HandleWebMessageAsync(args.WebMessageAsJson, "bubble");
+                }
                 catch { }
             };
 
@@ -66,7 +92,21 @@ public partial class BubbleWindow : Window
 
             WebView.CoreWebView2.Navigate("https://helix.local/bubble.html");
         }
-        catch { }
+        catch { RevealAfterFirstPaint(); }
+    }
+
+    private void RevealAfterFirstPaint()
+    {
+        if (_revealed) return;
+        _revealed = true;
+        Dispatcher.Invoke(() =>
+        {
+            if (_cloakedViaDwm)
+            {
+                Win32Interop.SetDwmCloak(_hwnd, false);
+                _cloakedViaDwm = false;
+            }
+        });
     }
 
     public void ShowOffer(ProactiveOffer offer, GateWindow? gate)
@@ -75,11 +115,17 @@ public partial class BubbleWindow : Window
         var work = SystemParameters.WorkArea;
         if (gate is not null)
         {
-            bool gateOnRight = gate.Left + gate.Width / 2.0 > work.Left + work.Width / 2.0;
+            double capsuleCenterX = _controller.State.Config.AnchorX > 0
+                ? _controller.State.Config.AnchorX
+                : work.Right - 46;
+            double capsuleCenterY = _controller.State.Config.AnchorY > 0
+                ? _controller.State.Config.AnchorY
+                : work.Top + work.Height / 2.0;
+            bool gateOnRight = capsuleCenterX > work.Left + work.Width / 2.0;
             Left = gateOnRight
-                ? Compat.Clamp(gate.Left - Width - 6, work.Left + 8, work.Right - Width - 8)
-                : Compat.Clamp(gate.Left + gate.Width + 6, work.Left + 8, work.Right - Width - 8);
-            Top = Compat.Clamp(gate.Top + 4, work.Top + 8, work.Bottom - Height - 8);
+                ? Compat.Clamp(capsuleCenterX - 42 - Width - 8, work.Left + 8, work.Right - Width - 8)
+                : Compat.Clamp(capsuleCenterX + 42 + 8, work.Left + 8, work.Right - Width - 8);
+            Top = Compat.Clamp(capsuleCenterY - Height / 2.0, work.Top + 8, work.Bottom - Height - 8);
         }
         else
         {

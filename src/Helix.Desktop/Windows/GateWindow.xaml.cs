@@ -14,18 +14,29 @@ using Application = System.Windows.Application;
 
 namespace Helix.Desktop.Windows;
 
+/// <summary>
+/// Primary Helix Gate surface (vertical DNA double helix -> horizontal Input bar -> Chat stream).
+///
+/// Zero-flicker architecture:
+/// 1. Startup cloak: Window starts DWM-cloaked (DWMWA_CLOAK=1) and WebView.DefaultBackgroundColor=Transparent
+///    is configured BEFORE EnsureCoreWebView2Async. Window uncloaks ONLY after gate.js emits deterministic
+///    `firstPaintReady` (initial state restored + theme applied + first Canvas DNA frame committed).
+/// 2. Fixed-stage + Win32 SetWindowRgn idle clipping: The WebView2 HWND stays at a fixed stage size
+///    (484 x stageH) permanently so expanding/collapsing NEVER resizes WebView2, NEVER reallocates
+///    DirectComposition swapchains, and NEVER clears the Canvas buffer. In idle mode a rectangular
+///    Win32 clip region restricts both presentation and mouse hit-testing strictly to the 84x202
+///    DNA capsule area so clicks outside pass straight through to underlying apps.
+/// </summary>
 public partial class GateWindow : Window
 {
     private const int HotkeyWake = 1;
     private const int HotkeySelect = 2;
     private const int HotkeyQuick = 3;
 
-    // Exact shared margins so Idle (84x202) -> Awake (484x620) keeps the anchored corner
-    // at the EXACT SAME screen pixel (0.0px jump, zero flicker!).
     private const double IdleW = 84;
     private const double IdleH = 202;
-    private const double StageW = 484;
-    private const double StageH = 620;
+    private const double MaxStageW = 484;
+    private const double MaxStageH = 620;
     private const double PadX = 8;
     private const double PadBottom = 12;
 
@@ -34,6 +45,9 @@ public partial class GateWindow : Window
     private HwndSource? _hwndSource;
     private IntPtr _hwnd;
     private bool _webReady;
+    private bool _firstPaintRevealed;
+    private bool _cloakedViaDwm;
+    private bool _parkedOffscreen;
     private bool _isAwakeStage;
     private bool _fullscreenHidden;
     private bool _suppressDeactivateCollapse;
@@ -43,10 +57,25 @@ public partial class GateWindow : Window
     private double _anchorCenterY;
     private bool _anchorOnRight = true;
 
+    // Computed fixed-stage geometry (DIPs)
+    private double _stageW = MaxStageW;
+    private double _stageH = MaxStageH;
+    private double _stageLeft;
+    private double _stageTop;
+    private double _idleLocalLeft;
+    private double _idleLocalTop;
+    private double _idleSidePad = PadX;
+    private double _idleBottomPad = PadBottom;
+    private double _awakeBottomPad = PadBottom;
+
     public GateWindow(HelixAppController controller)
     {
         _controller = controller;
         InitializeComponent();
+
+        // CRITICAL: Set transparent default background BEFORE WebView2 core initializes
+        // so Chromium never paints an initial white frame!
+        WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
 
         var work = SystemParameters.WorkArea;
         _anchorCenterX = controller.State.Config.AnchorX > 0
@@ -56,8 +85,11 @@ public partial class GateWindow : Window
             ? Compat.Clamp(controller.State.Config.AnchorY, work.Top + 104, work.Bottom - 104)
             : work.Top + work.Height / 2.0;
 
-        _anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
-        PositionIdleCompact(useAtomicWin32: false);
+        ComputeStageGeometry();
+        Left = _stageLeft;
+        Top = _stageTop;
+        Width = _stageW;
+        Height = _stageH;
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -66,6 +98,47 @@ public partial class GateWindow : Window
         DragOver += (_, e) => { e.Effects = System.Windows.DragDropEffects.Copy; e.Handled = true; };
 
         InitializeTray();
+    }
+
+    private void ComputeStageGeometry()
+    {
+        var work = SystemParameters.WorkArea;
+        _stageW = Math.Min(MaxStageW, Math.Max(360, work.Width - 16));
+        _stageH = Math.Min(MaxStageH, Math.Max(420, work.Height - 16));
+
+        double idleWinLeft = Compat.Clamp(_anchorCenterX - IdleW / 2.0, work.Left + 4, work.Right - IdleW - 4);
+        double idleWinTop = Compat.Clamp(_anchorCenterY - IdleH / 2.0, work.Top + 4, work.Bottom - IdleH - 4);
+        double idleWinRight = idleWinLeft + IdleW;
+        double idleWinBottom = idleWinTop + IdleH;
+
+        _anchorCenterX = idleWinLeft + IdleW / 2.0;
+        _anchorCenterY = idleWinTop + IdleH / 2.0;
+        _anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
+
+        _stageLeft = _anchorOnRight
+            ? Compat.Clamp(idleWinRight - _stageW, work.Left + 4, work.Right - _stageW - 4)
+            : Compat.Clamp(idleWinLeft, work.Left + 4, work.Right - _stageW - 4);
+        _stageTop = Compat.Clamp(idleWinBottom - _stageH, work.Top + 4, work.Bottom - _stageH - 4);
+
+        _idleLocalLeft = Compat.Clamp(idleWinLeft - _stageLeft, 0, Math.Max(0, _stageW - IdleW));
+        _idleLocalTop = Compat.Clamp(idleWinTop - _stageTop, 0, Math.Max(0, _stageH - IdleH));
+
+        _idleSidePad = _anchorOnRight
+            ? (_stageW - (_idleLocalLeft + IdleW)) + PadX
+            : _idleLocalLeft + PadX;
+        _idleBottomPad = (_stageH - (_idleLocalTop + IdleH)) + PadBottom;
+        _awakeBottomPad = Math.Max(PadBottom, Math.Min(_idleBottomPad, _stageH - 120));
+    }
+
+    private void ApplyIdleClipRegion()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        int x1 = (int)Math.Floor(_idleLocalLeft * dpi.DpiScaleX);
+        int y1 = (int)Math.Floor(_idleLocalTop * dpi.DpiScaleY);
+        int x2 = (int)Math.Ceiling((_idleLocalLeft + IdleW) * dpi.DpiScaleX);
+        int y2 = (int)Math.Ceiling((_idleLocalTop + IdleH) * dpi.DpiScaleY);
+        Win32Interop.ApplyRectClipRegion(_hwnd, x1, y1, x2, y2);
     }
 
     private void SetBoundsAtomic(double dipLeft, double dipTop, double dipWidth, double dipHeight, bool activate = false)
@@ -89,21 +162,19 @@ public partial class GateWindow : Window
         Win32Interop.SetWindowPos(_hwnd, Win32Interop.HWND_TOPMOST, px, py, pw, ph, flags);
     }
 
-    private void PositionIdleCompact(bool useAtomicWin32 = true)
+    private void PostStageGeometry()
     {
-        var work = SystemParameters.WorkArea;
-        double left = Compat.Clamp(_anchorCenterX - IdleW / 2.0, work.Left + 4, work.Right - IdleW - 4);
-        double top = Compat.Clamp(_anchorCenterY - IdleH / 2.0, work.Top + 4, work.Bottom - IdleH - 4);
-        _anchorCenterX = left + IdleW / 2.0;
-        _anchorCenterY = top + IdleH / 2.0;
-        _anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
-
-        if (useAtomicWin32)
-            SetBoundsAtomic(left, top, IdleW, IdleH, activate: false);
-        else
+        PostToWeb(new
         {
-            Left = left; Top = top; Width = IdleW; Height = IdleH;
-        }
+            type = "anchorSide",
+            anchorOnRight = _anchorOnRight,
+            idleSidePad = _idleSidePad,
+            idleBottomPad = _idleBottomPad,
+            awakeSidePad = PadX,
+            awakeBottomPad = _awakeBottomPad,
+            padX = PadX,
+            padBottom = PadBottom
+        });
     }
 
     private void InitializeTray()
@@ -115,7 +186,7 @@ public partial class GateWindow : Window
 
         _tray = new NotifyIcon
         {
-            Text = "Helix v0.15",
+            Text = "Helix v0.16",
             Icon = icon ?? SystemIcons.Application,
             Visible = true
         };
@@ -157,10 +228,22 @@ public partial class GateWindow : Window
         Win32Interop.SetWindowLongW(_hwnd, Win32Interop.GWL_EXSTYLE, ex | Win32Interop.WS_EX_TOOLWINDOW);
         Win32Interop.EnableTransparentFramelessDwm(_hwnd);
 
+        // Cloak at DWM level BEFORE first presentation so zero uninitialized/white/blank frames ever appear!
+        _cloakedViaDwm = Win32Interop.SetDwmCloak(_hwnd, true);
+        if (!_cloakedViaDwm)
+        {
+            _parkedOffscreen = true;
+            Left = -32000;
+            Top = -32000;
+        }
+        StartupTracer.Mark("hwnd_initialized_cloaked", _cloakedViaDwm ? "dwm_cloak" : "offscreen_fallback");
+
         _hwndSource = HwndSource.FromHwnd(_hwnd);
         if (_hwndSource?.CompositionTarget is not null)
             _hwndSource.CompositionTarget.BackgroundColor = Colors.Transparent;
         _hwndSource?.AddHook(WndProc);
+
+        ApplyIdleClipRegion();
 
         Win32Interop.RegisterHotKey(_hwnd, HotkeyWake, Win32Interop.MOD_ALT | Win32Interop.MOD_SHIFT | Win32Interop.MOD_NOREPEAT, 'H');
         Win32Interop.RegisterHotKey(_hwnd, HotkeySelect, Win32Interop.MOD_ALT | Win32Interop.MOD_SHIFT | Win32Interop.MOD_NOREPEAT, 'S');
@@ -171,8 +254,11 @@ public partial class GateWindow : Window
     {
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, App.GetWebViewUserDataFolder());
+            var env = await App.GetSharedWebViewEnvironmentAsync();
+            StartupTracer.Mark("webview2_env_ready");
             await WebView.EnsureCoreWebView2Async(env);
+            StartupTracer.Mark("webview2_core_ready");
+
             WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
             WebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
             WebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
@@ -195,16 +281,49 @@ public partial class GateWindow : Window
             WebView.CoreWebView2.NavigationCompleted += (_, _) =>
             {
                 _webReady = true;
-                PostToWeb(new { type = "anchorSide", anchorOnRight = _anchorOnRight, padX = PadX, padBottom = PadBottom });
+                StartupTracer.Mark("html_css_loaded");
+                PostStageGeometry();
                 _controller.BroadcastState();
             };
 
-            WebView.CoreWebView2.Navigate("https://helix.local/gate.html");
+            // Pass initial glass preset in query string so HTML/JS applies exact theme synchronously before first frame!
+            string glass = Uri.EscapeDataString(_controller.State.Config.GlassPreset ?? "soft");
+            WebView.CoreWebView2.Navigate($"https://helix.local/gate.html?glass={glass}");
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show($"初始化 Helix 界面失败：{ex.Message}", "Helix v0.15");
+            RevealAfterFirstPaint("init_error_fallback");
+            System.Windows.MessageBox.Show($"初始化 Helix 界面失败：{ex.Message}", "Helix");
         }
+    }
+
+    /// <summary>
+    /// Deterministic reveal triggered by gate.js ONLY after theme applied + first Canvas DNA frame committed.
+    /// </summary>
+    public void RevealAfterFirstPaint(string? detail = null)
+    {
+        if (_firstPaintRevealed) return;
+        _firstPaintRevealed = true;
+
+        Dispatcher.Invoke(() =>
+        {
+            if (!_isAwakeStage)
+                ApplyIdleClipRegion();
+
+            if (_parkedOffscreen)
+            {
+                _parkedOffscreen = false;
+                SetBoundsAtomic(_stageLeft, _stageTop, _stageW, _stageH, activate: false);
+            }
+            if (_cloakedViaDwm)
+            {
+                Win32Interop.SetDwmCloak(_hwnd, false);
+                _cloakedViaDwm = false;
+            }
+            StartupTracer.Mark("window_shown", detail);
+            StartupTracer.Mark("ui_stable");
+            _controller.FlushStartupDiagnostics();
+        });
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -295,48 +414,25 @@ public partial class GateWindow : Window
     public void PrepareAwakeStage(string targetMode = "input", string prefill = "")
     {
         if (_fullscreenHidden) SetFullscreenHidden(false);
-        var work = SystemParameters.WorkArea;
-        double stageH = Math.Min(StageH, Math.Max(420, work.Height - 16));
 
-        // Exact current idle window outer edges so the anchored corner stays 100% immobile!
-        double idleWinLeft = Compat.Clamp(_anchorCenterX - IdleW / 2.0, work.Left + 4, work.Right - IdleW - 4);
-        double idleWinRight = idleWinLeft + IdleW;
-        double idleWinBottom = Compat.Clamp(_anchorCenterY + IdleH / 2.0, work.Top + IdleH + 4, work.Bottom - 4);
-
-        _anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
-
-        double stageLeft = _anchorOnRight
-            ? Compat.Clamp(idleWinRight - StageW, work.Left + 4, work.Right - StageW - 4)
-            : Compat.Clamp(idleWinLeft, work.Left + 4, work.Right - StageW - 4);
-
-        double stageTop = Compat.Clamp(idleWinBottom - stageH, work.Top + 4, work.Bottom - stageH - 4);
-        double stageBottom = stageTop + stageH;
-
-        // Exact offset of the capsule inside the expanded stage so t=0 matches idle to 0.00px!
-        double idleBottomPad = (stageBottom - idleWinBottom) + PadBottom;
-        double idleSidePad = _anchorOnRight
-            ? (stageLeft + StageW - idleWinRight) + PadX
-            : (idleWinLeft - stageLeft) + PadX;
-
-        // Send exact pre-expanded anchor BEFORE atomic SetWindowPos so WebView2 never renders a centered frame!
-        PostToWeb(new
-        {
-            type = "stageReady",
-            targetMode,
-            prefill,
-            anchorOnRight = _anchorOnRight,
-            idleSidePad,
-            idleBottomPad,
-            awakeSidePad = PadX,
-            awakeBottomPad = Math.Max(PadBottom, Math.Min(idleBottomPad, stageH - 120))
-        });
-
+        // Zero HWND resize, zero WebView2 swapchain reallocation: just unclip the already-rendered fixed stage!
         _suppressDeactivateCollapse = true;
         try
         {
             _isAwakeStage = true;
             _controller.SetGateExpanded(true);
-            SetBoundsAtomic(stageLeft, stageTop, StageW, stageH, activate: true);
+            Win32Interop.ClearClipRegion(_hwnd);
+            PostToWeb(new
+            {
+                type = "stageReady",
+                targetMode,
+                prefill,
+                anchorOnRight = _anchorOnRight,
+                idleSidePad = _idleSidePad,
+                idleBottomPad = _idleBottomPad,
+                awakeSidePad = PadX,
+                awakeBottomPad = _awakeBottomPad
+            });
             Activate();
         }
         finally
@@ -349,8 +445,9 @@ public partial class GateWindow : Window
     {
         _isAwakeStage = false;
         _controller.SetGateExpanded(false);
-        PositionIdleCompact(useAtomicWin32: true);
-        PostToWeb(new { type = "anchorSide", anchorOnRight = _anchorOnRight, padX = PadX, padBottom = PadBottom });
+        // Zero HWND resize: simply re-apply exact idle capsule clip region!
+        ApplyIdleClipRegion();
+        PostStageGeometry();
     }
 
     public void WakeAndOpenInput() => PrepareAwakeStage("input", "");
@@ -384,13 +481,15 @@ public partial class GateWindow : Window
         var work = SystemParameters.WorkArea;
         _anchorCenterX = work.Right - 46;
         _anchorCenterY = work.Top + work.Height / 2.0;
-        _anchorOnRight = true;
+        ComputeStageGeometry();
         _controller.State.Config.AnchorX = _anchorCenterX;
         _controller.State.Config.AnchorY = _anchorCenterY;
         _controller.SaveState();
-        PostToWeb(new { type = "anchorSide", anchorOnRight = true, padX = PadX, padBottom = PadBottom });
-        if (!_isAwakeStage) PositionIdleCompact(useAtomicWin32: true);
-        else PrepareAwakeStage("input", "");
+
+        SetBoundsAtomic(_stageLeft, _stageTop, _stageW, _stageH, activate: _isAwakeStage);
+        if (!_isAwakeStage) ApplyIdleClipRegion();
+        else Win32Interop.ClearClipRegion(_hwnd);
+        PostStageGeometry();
         Show();
     }
 
@@ -403,18 +502,24 @@ public partial class GateWindow : Window
             var work = SystemParameters.WorkArea;
             if (!_isAwakeStage)
             {
-                _anchorCenterX = Compat.Clamp(Left + Width / 2.0, work.Left + 44, work.Right - 44);
-                _anchorCenterY = Compat.Clamp(Top + Height / 2.0, work.Top + 104, work.Bottom - 104);
-                _anchorOnRight = _anchorCenterX > work.Left + work.Width / 2.0;
-                PostToWeb(new { type = "anchorSide", anchorOnRight = _anchorOnRight, padX = PadX, padBottom = PadBottom });
+                double idleScreenLeft = Left + _idleLocalLeft;
+                double idleScreenTop = Top + _idleLocalTop;
+                _anchorCenterX = Compat.Clamp(idleScreenLeft + IdleW / 2.0, work.Left + 44, work.Right - 44);
+                _anchorCenterY = Compat.Clamp(idleScreenTop + IdleH / 2.0, work.Top + 104, work.Bottom - 104);
             }
             else
             {
                 _anchorCenterX = _anchorOnRight
-                    ? Compat.Clamp(Left + StageW - PadX - 34, work.Left + 44, work.Right - 44)
+                    ? Compat.Clamp(Left + _stageW - PadX - 34, work.Left + 44, work.Right - 44)
                     : Compat.Clamp(Left + PadX + 34, work.Left + 44, work.Right - 44);
-                _anchorCenterY = Compat.Clamp(Top + Height - PadBottom - 89, work.Top + 104, work.Bottom - 104);
+                _anchorCenterY = Compat.Clamp(Top + _stageH - _awakeBottomPad - 89, work.Top + 104, work.Bottom - 104);
             }
+
+            ComputeStageGeometry();
+            SetBoundsAtomic(_stageLeft, _stageTop, _stageW, _stageH, activate: _isAwakeStage);
+            if (!_isAwakeStage) ApplyIdleClipRegion();
+            PostStageGeometry();
+
             _controller.State.Config.AnchorX = _anchorCenterX;
             _controller.State.Config.AnchorY = _anchorCenterY;
             _controller.SaveState();

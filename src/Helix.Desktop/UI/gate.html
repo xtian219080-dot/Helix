@@ -4,10 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Helix</title>
+  <link rel="icon" href="data:," />
+  <style>html,body{background:transparent!important;}</style>
   <link rel="stylesheet" href="common.css" />
   <link rel="stylesheet" href="gate.css" />
 </head>
 <body>
+  <script>
+    (function(){
+      var g = new URLSearchParams(location.search).get("glass");
+      if (g === "light") document.body.classList.add("glass-light");
+      else if (g === "solid") document.body.classList.add("glass-solid");
+    })();
+  </script>
   <div id="stageBackdrop" class="stage-backdrop">
     <canvas id="helixCanvas"></canvas>
 
@@ -17,6 +26,10 @@
 
       <!-- Subtle top-right icons in Chat mode -->
       <div class="chat-corner-tools">
+        <button id="btnStateInspect" class="mini-icon-btn status-chip-btn" title="查看 Helix 实时状态、事情与上下文 Token 详情">
+          <span id="phaseDot" class="phase-dot"></span>
+          <span id="phasePillText" class="phase-pill-text">待机</span>
+        </button>
         <button id="btnNewChat" class="mini-icon-btn" title="清空当前对话视图">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         </button>
@@ -28,10 +41,13 @@
         </button>
       </div>
 
+      <!-- Read-only Helix State / Context / Legend Inspector Popover (never exposes clipboard or raw memory) -->
+      <div id="stateInspector" class="state-inspector" role="region" aria-label="Helix 状态与上下文详情"></div>
+
       <!-- Unified WeChat-style Adaptive Chat Stream -->
       <div id="chatStream" class="chat-stream"></div>
 
-      <!-- Inline Glass Feedback / Disambiguation / Scene Prep Drawer -->
+      <!-- Inline Glass Feedback / Disambiguation / Action Verification Drawer -->
       <div id="inlineDrawer" class="inline-drawer"></div>
 
       <!-- "+" Everything is Input Popover -->
@@ -87,7 +103,7 @@
 
       <!-- Unified Bottom Input Bar -->
       <div class="input-bar">
-        <div id="dnaAnchor" class="dna-anchor" title="单击收起 · 拖动移动">
+        <div id="dnaAnchor" class="dna-anchor" title="左键查看状态 / 再次点击收起 · 拖动移动">
           <div class="dna-collapse-hint">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </div>
@@ -113,6 +129,7 @@
   <div id="toast" class="helix-toast"></div>
 
   <script src="markdown.js"></script>
+  <script src="helix-visual.js"></script>
   <script src="gate.js"></script>
 </body>
 </html>

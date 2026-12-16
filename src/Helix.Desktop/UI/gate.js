@@ -1,5 +1,12 @@
 (() => {
   const isNative = Boolean(window.chrome && window.chrome.webview);
+  const webTimings = [];
+  const t0 = performance.now();
+  function markTiming(name, detail) {
+    webTimings.push({ name, ms: Math.round((performance.now() - t0) * 100) / 100, detail: detail || null });
+  }
+  markTiming("js_init");
+
   const stageBackdrop = document.getElementById("stageBackdrop");
   const gatePanel = document.getElementById("gatePanel");
   const canvas = document.getElementById("helixCanvas");
@@ -9,6 +16,10 @@
   const promptInput = document.getElementById("promptInput");
   const chatStream = document.getElementById("chatStream");
   const inlineDrawer = document.getElementById("inlineDrawer");
+  const stateInspector = document.getElementById("stateInspector");
+  const btnStateInspect = document.getElementById("btnStateInspect");
+  const phaseDot = document.getElementById("phaseDot");
+  const phasePillText = document.getElementById("phasePillText");
   const plusPopover = document.getElementById("plusPopover");
   const plusUrlRow = document.getElementById("plusUrlRow");
   const plusUrlInput = document.getElementById("plusUrlInput");
@@ -29,6 +40,7 @@
     { digital: "#a6e6ff", human: "#e0aaff", glowD: "rgba(166,230,255,", glowH: "rgba(224,170,255," }
   ];
 
+  // Authoritative state mirror (read-only view subscribed from C# HelixRuntimeStore)
   let appState = {
     config: {
       glassPreset: "soft",
@@ -41,26 +53,85 @@
     resources: [],
     messages: [],
     memoryNotes: [],
+    matters: [
+      { id: "matter-helix-next", title: "Helix 下一代开发", status: "active", goal: "零闪屏、双螺旋状态联动、受控上下文与意图即准备" }
+    ],
+    activeMatterId: "matter-helix-next",
     pulseSnapshot: null,
     isStreaming: false
   };
 
-  // Logical state & continuous 60fps animation state
+  let runtimeState = {
+    phase: isNative ? "unknown" : "idle",
+    phaseLabel: isNative ? "未初始化" : "待机感知",
+    activeMatter: isNative ? null : { id: "matter-helix-next", title: "Helix 下一代开发", status: "active" },
+    context: { usedTokens: 0, budgetTokens: 3200, memoryCount: 0, historyTurnsIncluded: 0, historyTurnsTotal: 0, sources: [] },
+    perception: { status: isNative ? "unknown" : "active", activeApp: isNative ? "" : "Chrome", focusState: "unknown", interruptionCost: 0.5, lastEventUtc: null },
+    memory: { status: "idle", hitCount: 0, totalCount: 0 },
+    action: { status: "idle", label: "", currentStep: 0, totalSteps: 0, progress: 0, verificationSummary: "" },
+    health: { status: isNative ? "unknown" : "ok", message: "" },
+    updatedAtUtc: new Date().toISOString(),
+    revision: -1,
+    source: "bootstrap"
+  };
+
+  let visualTarget = HelixVisual.deriveHelixVisual(runtimeState);
+
+  // Smooth interpolated visual values (never mutates runtimeState!)
+  const visAnim = {
+    brightness: visualTarget.brightness,
+    saturation: visualTarget.saturation,
+    speed: visualTarget.rotationSpeed,
+    pulseClock: 0
+  };
+
+  // Reduced-motion & visibility-aware rendering
+  const reducedMotionMq = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  let prefersReducedMotion = Boolean(reducedMotionMq && reducedMotionMq.matches);
+  if (reducedMotionMq && reducedMotionMq.addEventListener) {
+    reducedMotionMq.addEventListener("change", (ev) => { prefersReducedMotion = ev.matches; });
+  }
+  let pageHidden = document.hidden;
+  document.addEventListener("visibilitychange", () => {
+    pageHidden = document.hidden;
+    if (!pageHidden) lastFrameMs = performance.now();
+  });
+
+  // Deterministic startup first-paint handshake (zero arbitrary setTimeout!)
+  let hasReceivedHostState = !isNative;
+  let hasDrawnFirstCanvasFrame = false;
+  let hasSentFirstPaintReady = false;
+  let canvasInitializedMarked = false;
+
+  function maybeEmitFirstPaintReady() {
+    if (hasSentFirstPaintReady || !hasReceivedHostState || !hasDrawnFirstCanvasFrame) return;
+    hasSentFirstPaintReady = true;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        markTiming("first_paint_committed");
+        if (isNative) {
+          sendToHost({ action: "firstPaintReady", surface: "gate", timings: webTimings });
+        }
+      });
+    });
+  }
+
+  // Logical UI state & continuous 60fps morph state
   let mode = "idle"; // idle | input | chat
-  let stageActive = false; // true while expanded 500x660 stage is mounted
+  let stageActive = false;
   let collapsing = false;
   let chatExpandedTall = false;
   let plusOpen = false;
+  let inspectorOpen = false;
   let attachments = [];
   let quotedText = "";
 
-  // Continuous spring/morph parameters (0 = vertical idle DNA, 1 = full horizontal pill/chat)
   let morphT = 0;
   let targetMorphT = 0;
   let animPanelH = 178;
   let targetPanelH = 178;
 
-  // Edge-locked geometry so Idle (84x202) <-> Awake (484x620) NEVER shifts by even 1px!
+  // Fixed-stage geometry synced from GateWindow (0.0px jump on expand/collapse!)
   let stageGeo = {
     anchorOnRight: true,
     idleSidePad: 8,
@@ -92,7 +163,7 @@
     toastEl.textContent = text;
     toastEl.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2800);
   }
 
   function easeInOutCubic(t) {
@@ -109,24 +180,120 @@
     return a + (b - a) * t;
   }
 
+  function formatTimeShort(iso) {
+    if (!iso) return "—";
+    try {
+      const d = new Date(iso);
+      return d.toLocaleTimeString("zh-CN", { hour12: false });
+    } catch {
+      return "—";
+    }
+  }
+
+  // Subscribe strictly to authoritative runtime snapshots (deduped by revision)
+  function applyAuthoritativeRuntime(nextRuntime, nextVisual) {
+    if (!nextRuntime) return;
+    const rev = typeof nextRuntime.revision === "number" ? nextRuntime.revision : 0;
+    if (rev <= runtimeState.revision && runtimeState.revision >= 0) return;
+
+    runtimeState = nextRuntime;
+    visualTarget = nextVisual || HelixVisual.deriveHelixVisual(runtimeState);
+    updatePhaseIndicatorUi();
+    if (inspectorOpen) renderStateInspector();
+  }
+
+  function updatePhaseIndicatorUi() {
+    const p = runtimeState.phase || "unknown";
+    phaseDot.className = `phase-dot is-${p}`;
+    const matterTitle = runtimeState.activeMatter && runtimeState.activeMatter.title
+      ? runtimeState.activeMatter.title
+      : "";
+    phasePillText.textContent = matterTitle
+      ? `${visualTarget.statusLabel} · ${matterTitle}`
+      : visualTarget.statusLabel;
+  }
+
+  function renderStateInspector() {
+    const r = runtimeState;
+    const v = visualTarget;
+    const ctxInfo = r.context || { usedTokens: 0, budgetTokens: 3200, memoryCount: 0, sources: [] };
+    const pct = Math.min(100, Math.round((v.contextLoadRatio || 0) * 100));
+    const perc = r.perception || {};
+    const act = r.action || {};
+    const matters = appState.matters || [];
+
+    const rungsHtml = HelixVisual.RUNG_LABELS.map((label, idx) => {
+      const isOn = Boolean(v.activeRungs && v.activeRungs[idx]);
+      const cls = v.rungBroken && idx >= 3 ? "broken" : (isOn ? "on" : "");
+      return `<span class="si-rung ${cls}">${HelixMarkdown.escapeHtml(label)}</span>`;
+    }).join("");
+
+    const sourcesHtml = (ctxInfo.sources || []).length > 0
+      ? (ctxInfo.sources || []).map((s) =>
+          `<span class="si-rung on" title="来源: ${HelixMarkdown.escapeHtml(s.source || "")}">${HelixMarkdown.escapeHtml(s.label)} · ${s.tokens}t</span>`
+        ).join("")
+      : `<span class="si-rung">尚无模型调用上下文</span>`;
+
+    const mattersHtml = matters.length > 0
+      ? `<div class="si-matters"><span class="si-k" style="margin:0;">切换事情：</span>` +
+        matters.slice(0, 4).map((m) =>
+          `<button class="si-matter-btn ${r.activeMatter && r.activeMatter.id === m.id ? "active" : ""}" data-select-matter="${HelixMarkdown.escapeHtml(m.id)}">${HelixMarkdown.escapeHtml(m.title)}</button>`
+        ).join("") + `</div>`
+      : "";
+
+    stateInspector.innerHTML =
+      `<div class="si-head">` +
+        `<div class="si-title"><span class="phase-dot is-${HelixMarkdown.escapeHtml(r.phase)}"></span>${HelixMarkdown.escapeHtml(v.statusLabel)} <span class="si-meta">(${HelixMarkdown.escapeHtml(r.phase)} · rev #${r.revision})</span></div>` +
+        `<button class="msg-act-btn" data-close-inspector="1">✕</button>` +
+      `</div>` +
+      `<div class="si-grid">` +
+        `<div class="si-box">` +
+          `<div class="si-k">当前事情 (Matter)</div>` +
+          `<div class="si-v">${HelixMarkdown.escapeHtml(r.activeMatter ? r.activeMatter.title : "未绑定事情")}</div>` +
+        `</div>` +
+        `<div class="si-box">` +
+          `<div class="si-k">状态来源 & 更新时间</div>` +
+          `<div class="si-v">${HelixMarkdown.escapeHtml(r.source || "system")} · ${formatTimeShort(r.updatedAtUtc)}</div>` +
+        `</div>` +
+        `<div class="si-box">` +
+          `<div class="si-k">上下文 Token 负载 (${ctxInfo.usedTokens || 0} / ${ctxInfo.budgetTokens || 3200})</div>` +
+          `<div class="si-v">${pct}% · 记忆命中 ${ctxInfo.memoryCount || 0} · 对话 ${ctxInfo.historyTurnsIncluded || 0}/${ctxInfo.historyTurnsTotal || 0}</div>` +
+          `<div class="si-bar"><div class="si-bar-fill" style="width:${pct}%"></div></div>` +
+        `</div>` +
+        `<div class="si-box">` +
+          `<div class="si-k">Sense 感知 & 行动状态</div>` +
+          `<div class="si-v">${HelixMarkdown.escapeHtml(perc.activeApp ? `感知: ${perc.activeApp}` : `感知: ${perc.status || "unknown"}`)} · ${HelixMarkdown.escapeHtml(act.status && act.status !== "idle" ? `${act.status} (${act.currentStep}/${act.totalSteps})` : "行动待命")}</div>` +
+        `</div>` +
+      `</div>` +
+      `<div><div class="si-k">双螺旋连接横档（真实子系统驱动）</div><div class="si-rungs">${rungsHtml}</div></div>` +
+      `<div><div class="si-k">本次上下文来源（不含剪贴板正文与隐私原文）</div><div class="si-rungs">${sourcesHtml}</div></div>` +
+      mattersHtml +
+      `<div class="si-legend">` +
+        `<span><b class="si-dot-c">●</b> 青链：输入与感知 (Input/Sense)</span>` +
+        `<span><b class="si-dot-p">●</b> 紫链：推理与行动 (Output/Action)</span>` +
+        `<span>— 横档：理解与验证连接</span>` +
+      `</div>`;
+  }
+
   function computeAwakeTargetHeight() {
     if (mode === "input") {
       let h = 76;
       if (attachments.length > 0 || quotedText) h += 38;
       if (plusOpen) h += plusUrlRow.classList.contains("open") ? 180 : 142;
-      if (inlineDrawer.classList.contains("open")) h += 102;
+      if (inlineDrawer.classList.contains("open")) h += 108;
+      if (inspectorOpen) h += 250;
       const lines = Math.min(3, Math.max(1, promptInput.value.split("\n").length));
       h += (lines - 1) * 20;
-      return Math.min(340, h);
+      return Math.min(460, h);
     }
     const maxH = Math.max(360, (stageBackdrop.clientHeight || 620) - STAGE_PAD_BOTTOM - 16);
-    if (chatExpandedTall) return Math.min(580, maxH);
+    if (chatExpandedTall || inspectorOpen) return Math.min(580, maxH);
     const msgCount = appState.messages.length;
     const totalChars = appState.messages.reduce((acc, m) => acc + (m.content?.length || 0), 0);
     let h = 300 + Math.min(250, msgCount * 38 + Math.floor(totalChars / 18));
     if (attachments.length > 0 || quotedText) h += 36;
     if (plusOpen) h += 136;
-    if (inlineDrawer.classList.contains("open")) h += 92;
+    if (inlineDrawer.classList.contains("open")) h += 98;
     return Math.max(330, Math.min(maxH, h));
   }
 
@@ -176,13 +343,18 @@
     }
     if (prefill) promptInput.value = prefill;
     updateTargetHeight();
-    setTimeout(() => promptInput.focus(), 140);
+    if (!isNative && runtimeState.phase === "idle") {
+      applyAuthoritativeRuntime({ ...runtimeState, phase: "awake", revision: runtimeState.revision + 1, updatedAtUtc: new Date().toISOString(), source: "demo_wake" });
+    }
+    requestAnimationFrame(() => promptInput.focus());
   }
 
   function startSmoothCollapse() {
     if (mode === "idle" && !stageActive) return;
     collapsing = true;
     plusOpen = false;
+    inspectorOpen = false;
+    stateInspector.classList.remove("open");
     plusPopover.classList.remove("open");
     plusUrlRow.classList.remove("open");
     btnPlus.classList.remove("active");
@@ -293,7 +465,7 @@
         chatStream.innerHTML =
           `<div class="chat-empty">` +
           `<div class="chat-empty-title">你好，我是 Helix</div>` +
-          `<div class="chat-empty-sub">直接告诉我你想做什么，或拖拽文件、截图、网页进来</div>` +
+          `<div class="chat-empty-sub">直接说出你的意图（如“我要开发下一代了”），或拖拽文件、截图、网页进来</div>` +
           `</div>`;
       }
       return;
@@ -332,8 +504,8 @@
   function flushStreamingBubble() {
     streamRafScheduled = false;
     const id = pendingStreamId;
-    if (!id) return;
     pendingStreamId = null;
+    if (!id || !appState.isStreaming) return;
 
     const target = appState.messages.find((m) => m.id === id);
     if (!target) return;
@@ -404,10 +576,31 @@
     renderExtras();
   }
 
-  // Click on transparent backdrop outside glass panel smoothly collapses Helix!
+  // Click on transparent backdrop outside glass panel smoothly collapses Helix
   stageBackdrop.addEventListener("mousedown", (e) => {
     if (e.target === stageBackdrop && mode !== "idle") {
       startSmoothCollapse();
+    }
+  });
+
+  // Read-only Helix State Inspector toggle (viewing NEVER modifies core state)
+  btnStateInspect.addEventListener("click", () => {
+    inspectorOpen = !inspectorOpen;
+    if (inspectorOpen) renderStateInspector();
+    stateInspector.classList.toggle("open", inspectorOpen);
+    updateTargetHeight();
+  });
+
+  stateInspector.addEventListener("click", (e) => {
+    if (e.target.closest("[data-close-inspector]")) {
+      inspectorOpen = false;
+      stateInspector.classList.remove("open");
+      updateTargetHeight();
+      return;
+    }
+    const matBtn = e.target.closest("[data-select-matter]");
+    if (matBtn) {
+      sendToHost({ action: "selectMatter", id: matBtn.dataset.selectMatter });
     }
   });
 
@@ -438,8 +631,15 @@
     dnaDragged = false;
     dragStart = { x: e.screenX, y: e.screenY, moved: false };
   });
-  dnaAnchor.addEventListener("click", () => {
+  dnaAnchor.addEventListener("click", (e) => {
     if (dnaDragged) { dnaDragged = false; return; }
+    if (e.shiftKey) {
+      inspectorOpen = !inspectorOpen;
+      if (inspectorOpen) renderStateInspector();
+      stateInspector.classList.toggle("open", inspectorOpen);
+      updateTargetHeight();
+      return;
+    }
     if (mode !== "idle") startSmoothCollapse();
   });
 
@@ -550,7 +750,13 @@
       submitCurrentInput(false);
     } else if (e.key === "Escape") {
       e.preventDefault();
-      startSmoothCollapse();
+      if (inspectorOpen) {
+        inspectorOpen = false;
+        stateInspector.classList.remove("open");
+        updateTargetHeight();
+      } else {
+        startSmoothCollapse();
+      }
     }
   });
 
@@ -609,6 +815,12 @@
       closeInlineDrawer();
       return;
     }
+    const retryClip = e.target.closest("[data-retry-clip]");
+    if (retryClip) {
+      sendToHost({ action: "retryLastActionClipboard" });
+      closeInlineDrawer();
+      return;
+    }
     const scanBtn = e.target.closest("[data-scan-apps]");
     if (scanBtn) { sendToHost({ action: "scanApps" }); closeInlineDrawer(); return; }
     const settingsBtn = e.target.closest("[data-open-tab]");
@@ -647,15 +859,29 @@
         appState = { ...appState, ...msg.payload };
         applyAppearance();
         updateSendButtonIcon();
+        if (msg.payload && msg.payload.runtime) {
+          applyAuthoritativeRuntime(msg.payload.runtime, msg.payload.visual);
+        }
         if (mode === "chat") renderMessages();
+        if (inspectorOpen) renderStateInspector();
+        if (!hasReceivedHostState) {
+          hasReceivedHostState = true;
+          markTiming("state_restored");
+          markTiming("theme_applied", appState.config.glassPreset);
+          maybeEmitFirstPaintReady();
+        }
+        break;
+
+      case "runtimeState":
+        applyAuthoritativeRuntime(msg.runtime, msg.visual);
         break;
 
       case "anchorSide":
         stageGeo.anchorOnRight = msg.anchorOnRight !== false;
-        stageGeo.idleSidePad = msg.padX ?? 8;
-        stageGeo.idleBottomPad = msg.padBottom ?? 12;
-        stageGeo.awakeSidePad = msg.padX ?? 8;
-        stageGeo.awakeBottomPad = msg.padBottom ?? 12;
+        stageGeo.idleSidePad = msg.idleSidePad ?? msg.padX ?? 8;
+        stageGeo.idleBottomPad = msg.idleBottomPad ?? msg.padBottom ?? 12;
+        stageGeo.awakeSidePad = msg.awakeSidePad ?? msg.padX ?? 8;
+        stageGeo.awakeBottomPad = msg.awakeBottomPad ?? msg.padBottom ?? 12;
         break;
 
       case "stageReady":
@@ -720,6 +946,7 @@
       }
 
       case "chatFinished": {
+        pendingStreamId = null;
         const target = appState.messages.find((m) => m.id === msg.id);
         if (target) {
           target.content = msg.fullText;
@@ -752,6 +979,19 @@
         `<button class="pill-action" data-open-tab="resources">手动添加资源</button>` +
         `<button class="pill-action" data-ask-ai="${encodeURIComponent("打开 " + msg.query)}">直接问 Helix</button>` +
         `</div>`
+      );
+    } else if (msg.kind === "action_result") {
+      const buttons = [];
+      if (msg.hasPreservedPrompt)
+        buttons.push(`<button class="pill-action primary" data-retry-clip="1">重试写入剪贴板</button>`);
+      if (msg.missingTool) {
+        buttons.push(`<button class="pill-action" data-scan-apps="1">扫描本机应用</button>`);
+        buttons.push(`<button class="pill-action" data-open-tab="resources">登记「${HelixMarkdown.escapeHtml(msg.missingTool)}」</button>`);
+      }
+      buttons.push(`<button class="pill-action" data-close-drawer="1">知道了</button>`);
+      openInlineDrawer(
+        `<div class="inline-drawer-head"><span>${HelixMarkdown.escapeHtml(msg.reason)}</span><button class="msg-act-btn" data-close-drawer="1">✕</button></div>` +
+        `<div class="inline-drawer-list">${buttons.join("")}</div>`
       );
     } else if (msg.kind === "confirm_open" && msg.resource) {
       openInlineDrawer(
@@ -790,53 +1030,83 @@
   }
 
   // =========================================================================
-  // Silky 60fps Continuous Morphing & Liquid-Glass Glowing Ribbon DNA Engine
+  // Authoritative State-Driven 60fps Double-Helix Canvas Engine
+  // (Single persistent Canvas instance — never remounts or recreates context!)
   // =========================================================================
+  function getEffectivePalette(pal, visual) {
+    if (visual.accentMode === "offline") {
+      return { glowD: "rgba(128,142,164,", glowH: "rgba(116,126,148," };
+    }
+    if (visual.accentMode === "neutral") {
+      return { glowD: "rgba(148,166,188,", glowH: "rgba(156,162,190," };
+    }
+    if (visual.accentMode === "error") {
+      return { glowD: pal.glowD, glowH: "rgba(255,122,138," };
+    }
+    if (visual.accentMode === "success") {
+      return { glowD: "rgba(108,238,196,", glowH: pal.glowH };
+    }
+    return pal;
+  }
+
   function renderFrame(nowMs) {
+    if (pageHidden) {
+      requestAnimationFrame(renderFrame);
+      return;
+    }
+
     const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
 
     const dpr = window.devicePixelRatio || 1;
-    const sw = stageBackdrop.clientWidth || 84;
-    const sh = stageBackdrop.clientHeight || 196;
-    if (canvas.width !== Math.round(sw * dpr) || canvas.height !== Math.round(sh * dpr)) {
-      canvas.width = Math.round(sw * dpr);
-      canvas.height = Math.round(sh * dpr);
+    const sw = stageBackdrop.clientWidth || 484;
+    const sh = stageBackdrop.clientHeight || 620;
+    const targetCw = Math.round(sw * dpr);
+    const targetCh = Math.round(sh * dpr);
+    if (canvas.width !== targetCw || canvas.height !== targetCh) {
+      canvas.width = targetCw;
+      canvas.height = targetCh;
+      if (!canvasInitializedMarked) {
+        canvasInitializedMarked = true;
+        markTiming("helix_canvas_initialized", `${targetCw}x${targetCh}`);
+      }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, sw, sh);
 
-    // Advance morph timeline smoothly (~370ms wake / ~340ms collapse)
-    const animEnabled = appState.config.animationsEnabled !== false;
+    // Interpolate smooth visual parameters toward authoritative visualTarget
+    const lerpK = 1 - Math.exp(-8 * dt);
+    visAnim.brightness += (visualTarget.brightness - visAnim.brightness) * lerpK;
+    visAnim.saturation += (visualTarget.saturation - visAnim.saturation) * lerpK;
+    visAnim.speed += (visualTarget.rotationSpeed - visAnim.speed) * lerpK;
+
+    const animEnabled = appState.config.animationsEnabled !== false && !prefersReducedMotion;
     if (!animEnabled) {
       morphT = targetMorphT;
       animPanelH = targetPanelH;
     } else {
-      const morphDuration = targetMorphT > morphT ? 0.37 : 0.34;
+      const morphDuration = targetMorphT > morphT ? 0.36 : 0.32;
       const step = dt / morphDuration;
       if (morphT < targetMorphT) morphT = Math.min(targetMorphT, morphT + step);
       else if (morphT > targetMorphT) morphT = Math.max(targetMorphT, morphT - step);
 
-      // Exponential spring smoothing for panel height (Input <-> Chat <-> Popover)
       const smoothFactor = 1 - Math.exp(-13.5 * dt);
       animPanelH += (targetPanelH - animPanelH) * smoothFactor;
       if (Math.abs(targetPanelH - animPanelH) < 0.4) animPanelH = targetPanelH;
     }
 
-    // Show input controls once pill is mostly unfolded
     gatePanel.classList.toggle("ui-visible", morphT > 0.62 && !collapsing);
 
-    // Finish reverse collapse back to compact native idle window
     if (collapsing && morphT <= 0.001) {
       collapsing = false;
       stageActive = false;
       gatePanel.classList.remove("is-chat", "chat-visible", "ui-visible");
       gatePanel.classList.add("is-idle");
       if (isNative) sendToHost({ action: "finishCollapse" });
+      else applyAuthoritativeRuntime({ ...runtimeState, phase: "idle", revision: runtimeState.revision + 1, updatedAtUtc: new Date().toISOString(), source: "demo_collapse" });
     }
 
-    // Compute live panel geometry anchored strictly to the resting side & bottom edge!
-    // Even if a resize frame arrives before/after stageReady, the capsule stays at the EXACT same pixel!
+    // Fixed-stage edge-locked geometry (0.0px jump between idle clip & awake stage!)
     const eMorph = easeInOutCubic(morphT);
     const wEase = easeOutCubic(Math.max(0, (morphT - 0.10) / 0.90));
     const awakeW = Math.min(AWAKE_PANEL_W, Math.max(IDLE_CAPSULE_W, sw - STAGE_PAD_X * 2));
@@ -845,9 +1115,8 @@
     const effectiveAwakeH = Math.max(76, animPanelH);
     const pH = morphT <= 0.001 ? IDLE_CAPSULE_H : lerp(IDLE_CAPSULE_H, effectiveAwakeH, eMorph);
 
-    const inCompact = sw <= 120;
-    const sidePad = inCompact ? STAGE_PAD_X : lerp(stageGeo.idleSidePad, stageGeo.awakeSidePad, eMorph);
-    const botPad = inCompact ? STAGE_PAD_BOTTOM : lerp(stageGeo.idleBottomPad, stageGeo.awakeBottomPad, eMorph);
+    const sidePad = lerp(stageGeo.idleSidePad, stageGeo.awakeSidePad, eMorph);
+    const botPad = lerp(stageGeo.idleBottomPad, stageGeo.awakeBottomPad, eMorph);
 
     const pLeft = stageGeo.anchorOnRight ? (sw - sidePad - pW) : sidePad;
     const pTop = sh - botPad - pH;
@@ -871,19 +1140,27 @@
       gatePanel.style.borderRadius = pRadius.toFixed(1) + "px";
     }
 
-    // Advance DNA phase & interactive glow states
-    const pal = PALETTES[appState.config.tintPreset || 0] || PALETTES[0];
+    const basePal = PALETTES[appState.config.tintPreset || 0] || PALETTES[0];
+    const pal = getEffectivePalette(basePal, visualTarget);
     const speedSetting = animEnabled ? (appState.config.helixSpeed ?? 1) : 0;
-    const baseRate = appState.isStreaming ? 4.4 : (mode === "idle" ? 1.75 : 1.35);
-    phase += baseRate * dt * (speedSetting === 0 ? 0 : speedSetting === 2 ? 1.55 : 1.0);
+    const speedMult = speedSetting === 0 ? 0 : (speedSetting === 2 ? 1.45 : 1.0);
+
+    // Rotation driven by authoritative visual state (0 in offline/unknown, calm in idle, never fake!)
+    phase += visAnim.speed * 2.1 * dt * speedMult;
+    visAnim.pulseClock += dt * (animEnabled ? 1.0 : 0.0);
     isTypingGlow *= Math.pow(0.06, dt);
     sendPulse *= Math.pow(0.08, dt);
 
     drawMorphingHelix(pLeft, pTop, pW, pH, pRadius, morphT, pal);
+
+    if (!hasDrawnFirstCanvasFrame) {
+      hasDrawnFirstCanvasFrame = true;
+      maybeEmitFirstPaintReady();
+    }
+
     requestAnimationFrame(renderFrame);
   }
 
-  // Draws silky glowing 3D Bezier-like continuous ribbon strands (zero bead banding!)
   function drawSilkyDoubleHelix(cx, cy, spanLen, amp, angleRad, alphaScale, pal) {
     if (alphaScale <= 0.01) return;
     ctx.save();
@@ -892,87 +1169,116 @@
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    const samples = 110;
+    const samples = 96;
     const turns = Math.PI * 3.0;
     const ptsA = [];
     const ptsB = [];
+    const jitter = visualTarget.rungBroken && !prefersReducedMotion
+      ? Math.sin(visAnim.pulseClock * 26) * 0.9
+      : 0;
 
     for (let i = 0; i <= samples; i++) {
       const u = i / samples;
       const y = (u - 0.5) * spanLen;
       const a = phase + u * turns;
-      // Soft taper at top/bottom tips
       const tip = Math.sin(u * Math.PI);
       const env = 0.72 + 0.28 * Math.pow(tip, 0.35);
       const x = Math.sin(a) * amp * env;
       const z = Math.cos(a);
-      ptsA.push({ x: x, y, z: z, tip });
-      ptsB.push({ x: -x, y, z: -z, tip });
+      ptsA.push({ x: x + jitter, y, z, u });
+      ptsB.push({ x: -x - jitter, y, z: -z, u });
     }
 
-    // 1. Delicate glowing base-pair rungs
-    for (let i = 8; i <= samples - 8; i += 10) {
-      const p1 = ptsA[i];
-      const p2 = ptsB[i];
-      const depthFade = 0.14 + Math.abs(p1.z) * 0.16;
-      const grad = ctx.createLinearGradient(p1.x, p1.y, p2.x, p2.y);
-      grad.addColorStop(0, `${pal.glowD}${depthFade * alphaScale})`);
-      grad.addColorStop(0.5, `rgba(215,235,255,${(depthFade + 0.08) * alphaScale})`);
-      grad.addColorStop(1, `${pal.glowH}${depthFade * alphaScale})`);
+    // 5 semantic base-pair rungs driven directly by visualTarget.activeRungs & rungBroken
+    const rungIndices = [16, 32, 48, 64, 80];
+    for (let rIdx = 0; rIdx < rungIndices.length; rIdx++) {
+      const sampleIdx = rungIndices[rIdx];
+      const p1 = ptsA[sampleIdx];
+      const p2 = ptsB[sampleIdx];
+      const isActive = Boolean(visualTarget.activeRungs && visualTarget.activeRungs[rIdx]);
+      const isBroken = visualTarget.rungBroken && rIdx >= 3;
+      const baseAlpha = isActive ? (0.45 + Math.abs(p1.z) * 0.40) : (0.10 + Math.abs(p1.z) * 0.12);
+      const rungAlpha = baseAlpha * visAnim.brightness * alphaScale;
+
+      ctx.save();
+      if (isBroken) {
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = `rgba(255,122,138,${Math.min(1, rungAlpha * 1.25)})`;
+        ctx.lineWidth = 1.9;
+      } else {
+        const grad = ctx.createLinearGradient(p1.x, p1.y, p2.x, p2.y);
+        grad.addColorStop(0, `${pal.glowD}${rungAlpha})`);
+        grad.addColorStop(0.5, `rgba(220,240,255,${Math.min(1, rungAlpha * 1.15)})`);
+        grad.addColorStop(1, `${pal.glowH}${rungAlpha})`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = isActive ? 2.1 : 1.15;
+      }
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 1.25;
       ctx.stroke();
+      ctx.restore();
     }
 
-    // Helper: draw smooth depth-ordered ribbon segments (pass 0 = back, pass 1 = front)
-    function drawRibbonPass(pts, glowPrefix, frontPass) {
+    // Pulse coordinates (only active when phase actually has input/action/verify flow!)
+    const cyanPulsePos = visualTarget.cyanPulseMode === "input_wave"
+      ? (visAnim.pulseClock * 0.9) % 1
+      : -1;
+    const purplePulsePos = visualTarget.purplePulseMode === "action_flow"
+      ? (visAnim.pulseClock * 1.15) % 1
+      : (visualTarget.purplePulseMode === "closing_verify"
+          ? 0.5 + 0.45 * Math.sin(visAnim.pulseClock * 3.5)
+          : (visualTarget.purplePulseMode === "complete_sweep" ? (visAnim.pulseClock * 0.65) % 1 : -1));
+    const breathe = (visualTarget.cyanPulseMode === "breathe" || visualTarget.purplePulseMode === "breathe")
+      ? (0.85 + 0.15 * Math.sin(visAnim.pulseClock * 2.4))
+      : 1.0;
+
+    function drawRibbonPass(pts, glowPrefix, frontPass, pulsePos) {
       for (let i = 0; i < samples; i++) {
         const p0 = pts[i];
         const p1 = pts[i + 1];
         const zAvg = (p0.z + p1.z) * 0.5;
         if (frontPass ? zAvg < 0 : zAvg >= 0) continue;
 
-        const depth = (zAvg + 1) * 0.5; // 0 (far) .. 1 (near)
+        const depth = (zAvg + 1) * 0.5;
         const edgeFade = Math.min(1, Math.min(i, samples - i) / 7);
-        const aBase = (0.28 + depth * 0.70) * edgeFade * alphaScale;
-        const wBody = 2.0 + depth * 2.8;
+        let boost = 1.0;
+        if (pulsePos >= 0) {
+          const d = Math.abs(p0.u - pulsePos);
+          if (d < 0.16) boost = 1.0 + (1 - d / 0.16) * 0.55;
+        }
+        const aBase = Math.min(1, (0.28 + depth * 0.70) * edgeFade * visAnim.brightness * breathe * boost * alphaScale);
+        const wBody = (1.9 + depth * 2.6) * (boost > 1.1 ? 1.15 : 1.0);
 
-        // Soft outer liquid bloom
         ctx.beginPath();
         ctx.moveTo(p0.x, p0.y);
         ctx.lineTo(p1.x, p1.y);
-        ctx.strokeStyle = `${glowPrefix}${aBase * 0.22})`;
-        ctx.lineWidth = wBody * 2.55;
+        ctx.strokeStyle = `${glowPrefix}${(aBase * 0.20).toFixed(3)})`;
+        ctx.lineWidth = wBody * 2.4;
         ctx.stroke();
 
-        // Main silky ribbon
         ctx.beginPath();
         ctx.moveTo(p0.x, p0.y);
         ctx.lineTo(p1.x, p1.y);
-        ctx.strokeStyle = `${glowPrefix}${aBase * 0.92})`;
+        ctx.strokeStyle = `${glowPrefix}${(aBase * 0.92).toFixed(3)})`;
         ctx.lineWidth = wBody;
         ctx.stroke();
 
-        // Specular luminous glass core on front segments
-        if (frontPass && depth > 0.55) {
+        if (frontPass && depth > 0.55 && visualTarget.accentMode !== "offline") {
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
-          ctx.strokeStyle = `rgba(244, 252, 255, ${(depth - 0.5) * 0.85 * edgeFade * alphaScale})`;
+          ctx.strokeStyle = `rgba(244,252,255,${((depth - 0.5) * 0.80 * edgeFade * visAnim.brightness * alphaScale).toFixed(3)})`;
           ctx.lineWidth = wBody * 0.34;
           ctx.stroke();
         }
       }
     }
 
-    // Back segments first, then front segments for true 3D intertwining!
-    drawRibbonPass(ptsA, pal.glowD, false);
-    drawRibbonPass(ptsB, pal.glowH, false);
-    drawRibbonPass(ptsA, pal.glowD, true);
-    drawRibbonPass(ptsB, pal.glowH, true);
+    drawRibbonPass(ptsA, pal.glowD, false, cyanPulsePos);
+    drawRibbonPass(ptsB, pal.glowH, false, purplePulsePos);
+    drawRibbonPass(ptsA, pal.glowD, true, cyanPulsePos);
+    drawRibbonPass(ptsB, pal.glowH, true, purplePulsePos);
 
     ctx.restore();
   }
@@ -980,8 +1286,6 @@
   function drawMorphingHelix(pLeft, pTop, pW, pH, pRadius, t, pal) {
     const sizeScale = [0.88, 1.0, 1.1][appState.config.helixSize ?? 1] || 1.0;
 
-    // 1. Rotating DNA Helix: smoothly transitions from vertical capsule center
-    //    -> 90° rotated compact braided anchor in bottom-left of the panel!
     const rotProgress = easeInOutCubic(Math.min(1, t / 0.62));
     const idleCx = pLeft + pW / 2;
     const idleCy = pTop + pH / 2;
@@ -996,7 +1300,6 @@
 
     drawSilkyDoubleHelix(dnaCx, dnaCy, dnaLen, dnaAmp, dnaAngle, 1.0, pal);
 
-    // 2. Uncoiling Top Digital Strand (mint-cyan) & Bottom Human Strand (lavender)
     const uncoil = easeOutCubic(Math.max(0, (t - 0.24) / 0.76));
     if (uncoil <= 0.01) return;
 
@@ -1006,87 +1309,134 @@
     const topY = pTop + 1.8;
     const botY = pTop + pH - 1.8;
 
-    // Top Digital Strand (mint-cyan) — rises seamlessly with Chat panel height!
-    const digitalIntensity = (appState.isStreaming ? 0.98 : (mode === "chat" ? 0.76 : 0.66)) * uncoil;
-    const flowD = (Math.sin(phase * 1.35) + 1) * 0.5;
+    // Top Cyan Strand (Input & Sense)
+    const digitalIntensity = Math.min(1, (0.55 + visAnim.brightness * 0.42) * uncoil);
+    const flowD = visualTarget.cyanPulseMode === "none" ? 0.5 : (Math.sin(phase * 1.2) + 1) * 0.5;
     const gradTop = ctx.createLinearGradient(xStart, topY, xCurEnd, topY);
-    gradTop.addColorStop(0, `${pal.glowD}${0.18 * uncoil})`);
-    gradTop.addColorStop(Math.max(0.08, Math.min(0.92, flowD)), `${pal.glowD}${digitalIntensity})`);
-    gradTop.addColorStop(1, `${pal.glowD}${0.18 * uncoil})`);
+    gradTop.addColorStop(0, `${pal.glowD}${(0.18 * uncoil).toFixed(3)})`);
+    gradTop.addColorStop(Math.max(0.08, Math.min(0.92, flowD)), `${pal.glowD}${digitalIntensity.toFixed(3)})`);
+    gradTop.addColorStop(1, `${pal.glowD}${(0.18 * uncoil).toFixed(3)})`);
 
     ctx.save();
     ctx.lineCap = "round";
-    // Soft outer halo (no shadowBlur GPU stall)
     ctx.beginPath();
     ctx.moveTo(xStart, topY);
     ctx.lineTo(xCurEnd, topY);
-    ctx.strokeStyle = `${pal.glowD}${(digitalIntensity * 0.22).toFixed(3)})`;
-    ctx.lineWidth = appState.isStreaming ? 7.5 : 5.5;
+    ctx.strokeStyle = `${pal.glowD}${(digitalIntensity * 0.20).toFixed(3)})`;
+    ctx.lineWidth = appState.isStreaming ? 7.0 : 5.0;
     ctx.stroke();
-    // Crisp luminous Digital Strand core
     ctx.beginPath();
     ctx.moveTo(xStart, topY);
     ctx.lineTo(xCurEnd, topY);
     ctx.strokeStyle = gradTop;
-    ctx.lineWidth = appState.isStreaming ? 2.5 : 2.0;
+    ctx.lineWidth = appState.isStreaming ? 2.4 : 2.0;
     ctx.stroke();
     ctx.restore();
 
-    // Bottom Human Strand (lavender) — anchored along bottom of input bar!
-    const humanIntensity = Math.min(1.0, (0.56 + isTypingGlow * 0.42 + sendPulse * 0.48)) * uncoil;
-    const flowH = (Math.cos(phase * 1.05) + 1) * 0.5;
+    // Bottom Purple Strand (Output & Action)
+    const humanIntensity = Math.min(1.0, (0.52 + visAnim.brightness * 0.25 + isTypingGlow * 0.35 + sendPulse * 0.40)) * uncoil;
+    const flowH = visualTarget.purplePulseMode === "none" ? 0.5 : (Math.cos(phase * 1.0) + 1) * 0.5;
     const gradBot = ctx.createLinearGradient(xStart, botY, xCurEnd, botY);
-    gradBot.addColorStop(0, `${pal.glowH}${0.22 * uncoil})`);
-    gradBot.addColorStop(Math.max(0.08, Math.min(0.92, flowH)), `${pal.glowH}${humanIntensity})`);
-    gradBot.addColorStop(1, `${pal.glowH}${0.16 * uncoil})`);
+    gradBot.addColorStop(0, `${pal.glowH}${(0.20 * uncoil).toFixed(3)})`);
+    gradBot.addColorStop(Math.max(0.08, Math.min(0.92, flowH)), `${pal.glowH}${humanIntensity.toFixed(3)})`);
+    gradBot.addColorStop(1, `${pal.glowH}${(0.16 * uncoil).toFixed(3)})`);
 
     ctx.save();
     ctx.lineCap = "round";
+    if (visualTarget.rungBroken) ctx.setLineDash([8, 6]);
     ctx.beginPath();
     ctx.moveTo(xStart, botY);
     ctx.lineTo(xCurEnd, botY);
-    ctx.strokeStyle = `${pal.glowH}${(humanIntensity * 0.22).toFixed(3)})`;
-    ctx.lineWidth = 5.5 + isTypingGlow * 2.5;
+    ctx.strokeStyle = `${pal.glowH}${(humanIntensity * 0.20).toFixed(3)})`;
+    ctx.lineWidth = 5.0 + isTypingGlow * 2.2;
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(xStart, botY);
     ctx.lineTo(xCurEnd, botY);
     ctx.strokeStyle = gradBot;
-    ctx.lineWidth = 1.9 + isTypingGlow * 0.7;
+    ctx.lineWidth = 1.9 + isTypingGlow * 0.6;
     ctx.stroke();
     ctx.restore();
   }
 
-  // Standalone Demo Host
+  // Standalone Demo Host (browser preview)
   function handleDemoHost(payload) {
     if (payload.action === "submitInput") {
       const q = payload.text || "";
+      if (q.includes("下一代") || q.includes("Antigravity") || q.toLowerCase().includes("helix")) {
+        const rev0 = runtimeState.revision + 1;
+        applyAuthoritativeRuntime({
+          ...runtimeState,
+          phase: "acting",
+          action: { status: "running", label: "准备 Helix 下一代开发", currentStep: 4, totalSteps: 7, progress: 0.57 },
+          revision: rev0,
+          updatedAtUtc: new Date().toISOString(),
+          source: "action_executor"
+        });
+        setTimeout(() => {
+          applyAuthoritativeRuntime({
+            ...runtimeState,
+            phase: "verifying",
+            action: { status: "verifying", label: "校验 Antigravity 与剪贴板", currentStep: 6, totalSteps: 7, progress: 0.86 },
+            revision: runtimeState.revision + 1,
+            updatedAtUtc: new Date().toISOString(),
+            source: "action_executor"
+          });
+        }, 380);
+        setTimeout(() => {
+          applyAuthoritativeRuntime({
+            ...runtimeState,
+            phase: "success",
+            context: {
+              usedTokens: 642,
+              budgetTokens: 3200,
+              memoryCount: 2,
+              historyTurnsIncluded: 2,
+              historyTurnsTotal: 4,
+              sources: [
+                { kind: "matter", label: "事情 · Helix 下一代开发", tokens: 290, source: "matter:matter-helix-next" },
+                { kind: "perception", label: "Sense 感知 (Chrome)", tokens: 82, source: "pulse_prewake" },
+                { kind: "memory", label: "检索记忆 (2 条)", tokens: 120, source: "strand_memory" }
+              ]
+            },
+            action: { status: "succeeded", label: "准备 Helix 下一代开发", currentStep: 7, totalSteps: 7, progress: 1.0, verificationSummary: "已通过 Win32 句柄与剪贴板 SHA256 校验" },
+            revision: runtimeState.revision + 1,
+            updatedAtUtc: new Date().toISOString(),
+            source: "action_executor"
+          });
+          onHostMessage({ type: "actionExecuted", text: "已打开 Antigravity，研发提示词已复制并验证。", collapse: false });
+        }, 820);
+        return;
+      }
       if (q.startsWith("打开 ")) {
         onHostMessage({ type: "actionExecuted", text: `已零摩擦直接打开 ${q.slice(3)}`, collapse: false });
         return;
       }
-      if (q.includes("学习") && q.length < 10) {
-        onHostMessage({
-          type: "inlineAction",
-          kind: "prepare_scene",
-          reason: "为「医学学习」准备好 3 项常用资源",
-          candidates: [
-            { title: "NotebookLM", path: "https://notebooklm.google.com/" },
-            { title: "PubMed", path: "https://pubmed.ncbi.nlm.nih.gov/" },
-            { title: "记事本", path: "notepad.exe" }
-          ]
-        });
-        return;
-      }
       const uMsg = { id: "u-" + Date.now(), role: "user", content: q, attachments: payload.attachments || [], quotedText: payload.quotedText };
-      const aMsg = { id: "a-" + Date.now(), role: "assistant", content: "", contextBadge: "感知 · Chrome (医学导论)" };
+      const aMsg = { id: "a-" + Date.now(), role: "assistant", content: "", contextBadge: "事情 · Helix 下一代开发 · 642/3200 tok" };
+      applyAuthoritativeRuntime({
+        ...runtimeState,
+        phase: "thinking",
+        context: {
+          usedTokens: 642,
+          budgetTokens: 3200,
+          memoryCount: 2,
+          historyTurnsIncluded: 2,
+          historyTurnsTotal: 4,
+          sources: [
+            { kind: "matter", label: "事情 · Helix 下一代开发", tokens: 290, source: "matter:matter-helix-next" },
+            { kind: "memory", label: "检索记忆 (2 条)", tokens: 120, source: "strand_memory" }
+          ]
+        },
+        revision: runtimeState.revision + 1,
+        updatedAtUtc: new Date().toISOString(),
+        source: "context_assembler"
+      });
       onHostMessage({ type: "chatStarted", userMessage: uMsg, assistantMessage: aMsg });
       const sample =
-        `我感知到你刚才一直在浏览 **医学导论与解剖学资料**。\n\n` +
-        `结合你资源库里的 **NotebookLM** 和 **PubMed**，建议按三步推进：\n` +
-        `- 先用 10 分钟梳理本节核心概念框架\n` +
-        `- 把疑惑点直接按 \`Alt+Shift+S\` 选文发给我拆解\n` +
-        `- 最后用费曼复述检验掌握程度`;
+        `已按 **Matter 受控上下文（642 / 3200 tokens）** 载入当前进度，不会把无关历史塞进模型。\n\n` +
+        `- 点击右上角状态胶囊可查看真实阶段、横档连接与 Token 来源\n` +
+        `- 输入 **“我要开发下一代了”** 可直接体验意图即准备与验证闭环`;
       let pos = 0;
       const iv = setInterval(() => {
         const step = sample.slice(pos, pos + 6);
@@ -1094,6 +1444,13 @@
         if (step) onHostMessage({ type: "chatDelta", id: aMsg.id, delta: step });
         if (pos >= sample.length) {
           clearInterval(iv);
+          applyAuthoritativeRuntime({
+            ...runtimeState,
+            phase: "success",
+            revision: runtimeState.revision + 1,
+            updatedAtUtc: new Date().toISOString(),
+            source: "nexus"
+          });
           onHostMessage({ type: "chatFinished", id: aMsg.id, success: true, fullText: sample });
         }
       }, 28);
@@ -1102,11 +1459,23 @@
     } else if (payload.action === "clearMessages") {
       appState.messages = [];
       renderMessages();
-      updateTargetHeight();
     }
   }
 
-  window.HelixGateDemo = { requestWake, startSmoothCollapse, onHostMessage, getState: () => appState };
+  // Expose read-only inspection hook for automated browser verification
+  window.__HELIX_DEBUG__ = {
+    getRuntime: () => runtimeState,
+    getVisual: () => visualTarget,
+    getTimings: () => webTimings,
+    setDemoPhase: (p) => {
+      if (!isNative) {
+        applyAuthoritativeRuntime({ ...runtimeState, phase: p, revision: runtimeState.revision + 1, updatedAtUtc: new Date().toISOString(), source: "demo_test" });
+      }
+    }
+  };
+
+  updatePhaseIndicatorUi();
+  applyAppearance();
+  renderFrame(performance.now());
   sendToHost({ action: "ready" });
-  requestAnimationFrame(renderFrame);
 })();

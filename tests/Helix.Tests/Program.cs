@@ -1,4 +1,9 @@
 using System.Buffers.Binary;
+using System.Text.Json;
+using Helix.Core.Actions;
+using Helix.Core.Context;
+using Helix.Core.Sense;
+using Helix.Core.State;
 using System.Text;
 using Helix.Core.Link;
 using Helix.Core.Migration;
@@ -243,6 +248,155 @@ Console.WriteLine("\n[6] HelixStore Encrypted Atomic Persistence");
     }
 }
 
+// ---------------------------------------------------------------------------
+// 7. Unified Authoritative Runtime State & Pure DeriveHelixVisual Mapping
+// ---------------------------------------------------------------------------
+Console.WriteLine("\n[7] Unified Runtime State & Double Helix Visual Mapper");
+{
+    var store = new HelixRuntimeStore();
+    var initial = store.GetSnapshot();
+    var initialVis = HelixVisualMapper.DeriveHelixVisual(initial);
+    Assert(initial.PhaseEnum == HelixPhase.Unknown && initial.Revision == 0, "RuntimeStore starts at Unknown (revision 0), never fake Success");
+    Assert(initialVis.AccentMode == "neutral" && !initialVis.DataPresent && initialVis.RotationSpeed == 0.0, "Unknown phase renders neutral without fabricating activity");
+
+    long lastRev = 0;
+    int events = 0;
+    store.Changed += s => { events++; lastRev = s.Revision; };
+
+    store.TrySetPhase(HelixPhase.Idle, "test", "init");
+    var idleVis = HelixVisualMapper.DeriveHelixVisual(store.GetSnapshot());
+    Assert(idleVis.CyanPulseMode == "none" && idleVis.PurplePulseMode == "none" && lastRev == 1, "Idle phase has calm motion and zero fake pulses");
+
+    store.TrySetPhase(HelixPhase.Perceiving, "sense", "app switch");
+    var percVis = HelixVisualMapper.DeriveHelixVisual(store.GetSnapshot());
+    Assert(percVis.CyanPulseMode == "input_wave" && percVis.ActiveRungs[1], "Perceiving lights input wave on Cyan strand & Sense rung");
+
+    store.TrySetPhase(HelixPhase.Thinking, "nexus", "reasoning");
+    var thinkVis = HelixVisualMapper.DeriveHelixVisual(store.GetSnapshot());
+    Assert(thinkVis.ActiveRungs[0] && thinkVis.ActiveRungs[2] && thinkVis.ActiveRungs[3], "Thinking illuminates Matter/Memory/Plan bridge rungs");
+
+    store.TrySetPhase(HelixPhase.Acting, "action", "launch");
+    var actVis = HelixVisualMapper.DeriveHelixVisual(store.GetSnapshot());
+    Assert(actVis.PurplePulseMode == "action_flow", "Acting drives directional flow on Purple strand");
+
+    store.TrySetPhase(HelixPhase.Verifying, "action", "verify");
+    var verVis = HelixVisualMapper.DeriveHelixVisual(store.GetSnapshot());
+    Assert(verVis.PurplePulseMode == "closing_verify" && verVis.ActiveRungs[4], "Verifying closes Action<->Verify rung");
+
+    store.TrySetPhase(HelixPhase.Error, "action", "failed");
+    var errVis = HelixVisualMapper.DeriveHelixVisual(store.GetSnapshot());
+    Assert(errVis.RungBroken && errVis.AccentMode == "error" && errVis.PurplePulseMode == "error_break", "Error uses broken rung shape + motion + color, never color-only");
+
+    store.TrySetPhase(HelixPhase.Offline, "net", "offline");
+    var offVis = HelixVisualMapper.DeriveHelixVisual(store.GetSnapshot());
+    Assert(offVis.Saturation < 0.2 && offVis.RotationSpeed == 0.0 && offVis.CyanPulseMode == "none", "Offline desaturates and stops data pulses");
+
+    Assert(events == 7 && store.GetTransitionHistory().Count == 7, "Records every legal phase transition with monotonic revisions");
+}
+
+// ---------------------------------------------------------------------------
+// 8. Matter Isolation, Budgeted Context Assembly & Token Audit
+// ---------------------------------------------------------------------------
+Console.WriteLine("\n[8] Matter Isolation & Controlled Token Context Assembly");
+{
+    var state = new HelixState();
+    state.Config.KeepMemory = true;
+    state.Config.ContextBudgetTokens = 1400;
+    MatterContextAssembler.EnsureDefaultMatters(state);
+    var mHelix = state.Matters[0];
+    var mAnatomy = MatterContextAssembler.CreateMatter(state, "系统解剖学复习", "掌握神经系统重点", ["解剖", "神经", "复习"], "NotebookLM");
+
+    // Add 16 raw messages across BOTH matters (should NEVER all dump into a single call!)
+    for (int i = 0; i < 8; i++)
+    {
+        state.Messages.Add(new StrandMessage { Role = "user", Content = $"Helix 下一代开发讨论第 {i} 轮：零闪屏和双螺旋状态同步细节", MatterId = mHelix.Id });
+        state.Messages.Add(new StrandMessage { Role = "assistant", Content = $"解剖学神经传导通路秘密笔记第 {i} 条：皮质脊髓束交叉", MatterId = mAnatomy.Id });
+    }
+    state.MemoryNotes.Add(new StrandMemoryNote { Category = "fact", Content = "解剖学专属秘密：下周三解剖小测", MatterId = mAnatomy.Id });
+    state.MemoryNotes.Add(new StrandMemoryNote { Category = "fact", Content = "Helix 专属约束：保留 net48 零安装包", MatterId = mHelix.Id });
+
+    var assembledHelix = MatterContextAssembler.AssembleContext(state, "继续优化 Helix 双螺旋", null, DateTimeOffset.Now, overrideBudgetTokens: 1400);
+    Assert(assembledHelix.ActiveMatter!.Id == mHelix.Id, "Resolves Helix Matter semantically");
+    Assert(assembledHelix.SelectedHistory.All(m => m.MatterId == mHelix.Id), "Isolates Matter history (zero Anatomy turns leaked into Helix)");
+    Assert(!assembledHelix.SystemPrompt.Contains("解剖小测") && assembledHelix.SystemPrompt.Contains("net48 零安装包"), "Isolates Matter-scoped memories across Matters");
+    Assert(assembledHelix.Snapshot.UsedTokens <= assembledHelix.Snapshot.BudgetTokens, "Strictly enforces Token budget");
+    Assert(assembledHelix.SelectedHistory.Count < state.Messages.Count && assembledHelix.Snapshot.Sources.Count >= 2, "Audits exact context sources without dumping full raw history");
+
+    var caps = SenseCapabilityRegistry.EvaluateCapabilities(state.Config, false);
+    Assert(caps.Count >= 5, "SenseCapabilityRegistry enumerates graded input capabilities");
+}
+
+// ---------------------------------------------------------------------------
+// 9. Semantic Intent-to-Prep Action Planner & Real Verification Loop
+// ---------------------------------------------------------------------------
+Console.WriteLine("\n[9] Semantic Intent-to-Prep & Action Verification Loop");
+{
+    var state = new HelixState();
+    MatterContextAssembler.EnsureDefaultMatters(state);
+    state.Resources.Add(new LinkResource
+    {
+        Title = "Antigravity",
+        Path = @"C:\Users\dev\AppData\Local\Programs\Antigravity\Antigravity.exe",
+        Kind = "app",
+        ShareWithAi = true
+    });
+
+    string[] semanticPhrases =
+    [
+        "我要开发下一代了",
+        "继续 Helix",
+        "开始做下一代",
+        "把研发提示词放进 Antigravity"
+    ];
+    foreach (string phrase in semanticPhrases)
+    {
+        var planned = ActionPlanner.TryPlanIntentToPrep(state, phrase, null, DateTimeOffset.UtcNow);
+        Assert(planned.Matched && planned.Plan is not null && planned.AuthorizedResource?.Title == "Antigravity",
+            $"Semantic intent matched: '{phrase}' -> Helix Matter + authorized Antigravity plan");
+    }
+
+    var questionNotHijacked = ActionPlanner.TryPlanIntentToPrep(state, "下一代架构应该怎么设计？", null, DateTimeOffset.UtcNow);
+    Assert(!questionNotHijacked.Matched, "Analytical question is NOT hijacked as an immediate launch action");
+
+    // 9a. Full verified success
+    var runtimeOk = new HelixRuntimeStore();
+    var envOk = new MockActionEnvironment { AppVerified = true, ClipboardReadBackSupported = true, ClipboardTamper = false };
+    var execOk = new ActionExecutor(envOk, runtimeOk);
+    var planOk = ActionPlanner.TryPlanIntentToPrep(state, "我要开发下一代了", null, DateTimeOffset.UtcNow);
+    var runOk = execOk.ExecutePrepRunAsync(state, planOk, null, DateTimeOffset.Now).GetAwaiter().GetResult();
+    Assert(runOk.Status == "succeeded" && runOk.FeedbackMessage.Contains("已打开 Antigravity") && runOk.FeedbackMessage.Contains("已复制并验证"),
+        "Full verified run reports exact truthful verified success");
+    string serializedRun = JsonSerializer.Serialize(runOk, HelixStore.JsonOptions);
+    Assert(!serializedRun.Contains("# 继续推进："), "Serialized ActionRun NEVER leaks clipboard body text into logs/state");
+
+    // 9b. Partial failure (app verified, clipboard mismatch -> preserves prompt & supports retry)
+    var runtimePartial = new HelixRuntimeStore();
+    var envPartial = new MockActionEnvironment { AppVerified = true, ClipboardReadBackSupported = true, ClipboardTamper = true };
+    var execPartial = new ActionExecutor(envPartial, runtimePartial);
+    var planPartial = ActionPlanner.TryPlanIntentToPrep(state, "继续 Helix", null, DateTimeOffset.UtcNow);
+    var runPartial = execPartial.ExecutePrepRunAsync(state, planPartial, null, DateTimeOffset.Now).GetAwaiter().GetResult();
+    Assert(runPartial.Status == "partial" && runPartial.FeedbackMessage.Contains("未通过验证") && !string.IsNullOrEmpty(runPartial.PreservedClipboardContent),
+        "Partial failure honestly reports clipboard verification failure and preserves prompt for retry");
+
+    envPartial.ClipboardTamper = false;
+    var retryRes = execPartial.RetryClipboardWriteAsync(runPartial).GetAwaiter().GetResult();
+    Assert(retryRes.Verified && runPartial.Status == "succeeded", "RetryClipboardWriteAsync succeeds and verifies SHA-256 digest");
+
+    // 9c. Platform disallows clipboard read-back -> MUST mark unverified, never claim verified!
+    var envNoRead = new MockActionEnvironment { AppVerified = true, ClipboardReadBackSupported = false };
+    var execNoRead = new ActionExecutor(envNoRead, new HelixRuntimeStore());
+    var runNoRead = execNoRead.ExecutePrepRunAsync(state, ActionPlanner.TryPlanIntentToPrep(state, "开始做下一代", null, DateTimeOffset.UtcNow), null, DateTimeOffset.Now).GetAwaiter().GetResult();
+    Assert(runNoRead.Status == "partial" && runNoRead.Steps.Any(s => s.Kind == ActionStepKind.VerifyClipboard && s.Status == ActionStepStatus.Unverified) && !runNoRead.FeedbackMessage.Contains("已验证"),
+        "Unreadable clipboard marks step Unverified and refuses to claim verified");
+
+    // 9d. App launch failure -> MUST NOT continue to pretend clipboard succeeded!
+    var envFailApp = new MockActionEnvironment { LaunchOk = false };
+    var execFailApp = new ActionExecutor(envFailApp, new HelixRuntimeStore());
+    var runFailApp = execFailApp.ExecutePrepRunAsync(state, ActionPlanner.TryPlanIntentToPrep(state, "我要开发下一代了", null, DateTimeOffset.UtcNow), null, DateTimeOffset.Now).GetAwaiter().GetResult();
+    Assert(runFailApp.Status == "failed" && !envFailApp.ClipboardWriteCalled && runFailApp.Steps.First(s => s.Kind == ActionStepKind.WriteClipboard).Status == ActionStepStatus.Skipped,
+        "App launch failure halts before writing clipboard and skips remaining steps");
+}
+
 Console.WriteLine($"\n=== Results: {passed} passed, {failed} failed ===");
 return failed == 0 ? 0 : 1;
 
@@ -320,4 +474,46 @@ static string EncodeIniStruct(byte[] payload)
     }
     sb.Append(sum.ToString("X2"));
     return sb.ToString();
+}
+
+sealed class MockActionEnvironment : IActionEnvironment
+{
+    public bool LaunchOk { get; set; } = true;
+    public bool AppVerified { get; set; } = true;
+    public bool ClipboardWriteOk { get; set; } = true;
+    public bool ClipboardReadBackSupported { get; set; } = true;
+    public bool ClipboardTamper { get; set; } = false;
+    public bool ClipboardWriteCalled { get; private set; }
+    private string _clipboard = "";
+
+    public Task<AppLaunchResult> LaunchAuthorizedResourceAsync(LinkResource resource, CancellationToken ct)
+    {
+        if (!LaunchOk)
+            return Task.FromResult(new AppLaunchResult(false, false, null, "mock launch failed", "Process start denied"));
+        return Task.FromResult(new AppLaunchResult(true, false, 4242, $"launched {resource.Title}"));
+    }
+
+    public Task<AppVerifyResult> VerifyAppRunningAsync(LinkResource resource, int timeoutMs, CancellationToken ct)
+    {
+        if (AppVerified)
+            return Task.FromResult(new AppVerifyResult(true, false, 4242, resource.Title, "Verified PID 4242 HWND 0x1020"));
+        return Task.FromResult(new AppVerifyResult(false, false, 0, "", "No visible window found"));
+    }
+
+    public Task<ClipboardWriteResult> WriteClipboardTextAsync(string text, CancellationToken ct)
+    {
+        ClipboardWriteCalled = true;
+        if (!ClipboardWriteOk)
+            return Task.FromResult(new ClipboardWriteResult(false, "Clipboard locked"));
+        _clipboard = ClipboardTamper ? "corrupted" : text;
+        return Task.FromResult(new ClipboardWriteResult(true));
+    }
+
+    public Task<ClipboardReadBackResult> ReadBackClipboardHashAsync(CancellationToken ct)
+    {
+        if (!ClipboardReadBackSupported)
+            return Task.FromResult(new ClipboardReadBackResult(false, false, 0, "", "Platform policy restricts read-back"));
+        string sha = ActionExecutor.ComputeSha256Hex(_clipboard);
+        return Task.FromResult(new ClipboardReadBackResult(true, _clipboard.Length > 0, _clipboard.Length, sha, "Read back ok"));
+    }
 }

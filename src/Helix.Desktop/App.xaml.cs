@@ -15,9 +15,11 @@ public partial class App : Application
     private Mutex? _singleInstanceMutex;
     private HelixAppController? _controller;
     private GateWindow? _gateWindow;
+    private static Task<CoreWebView2Environment>? _sharedWebViewEnvTask;
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        StartupTracer.Mark("process_start");
         base.OnStartup(e);
 #if NET48
         try
@@ -41,8 +43,8 @@ public partial class App : Application
         if (Win32Interop.IsAnyLegacyHelixRunning())
         {
             MessageBox.Show(
-                "检测到旧版 Helix Strand 正在运行。请先从系统托盘退出旧版，再启动 Helix v0.15（已为你自动兼容迁移旧版数据）。",
-                "Helix v0.15",
+                "检测到旧版 Helix Strand 正在运行。请先从系统托盘退出旧版，再启动 Helix（已为你自动兼容迁移旧版数据）。",
+                "Helix",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
             Shutdown();
@@ -57,8 +59,8 @@ public partial class App : Application
         catch (WebView2RuntimeNotFoundException)
         {
             var res = MessageBox.Show(
-                "Helix v0.15 需要 Microsoft Edge WebView2 运行时来渲染现代玻璃界面。\n是否立即打开微软官方下载页面？",
-                "Helix v0.15",
+                "Helix 需要 Microsoft Edge WebView2 运行时来渲染现代玻璃界面。\n是否立即打开微软官方下载页面？",
+                "Helix",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
             if (res == MessageBoxResult.Yes)
@@ -76,9 +78,18 @@ public partial class App : Application
             return;
         }
 
+        // Begin warming the shared WebView2 environment immediately in parallel with state load
+        _ = GetSharedWebViewEnvironmentAsync();
+
         _controller = new HelixAppController();
+        StartupTracer.Mark("controller_ready");
+
         _gateWindow = new GateWindow(_controller);
         _controller.GateWindow = _gateWindow;
+        StartupTracer.Mark("window_created");
+
+        // Window starts DWM-cloaked in SourceInitialized and only becomes visible
+        // once gate.js emits deterministic firstPaintReady after theme + first Canvas frame!
         _gateWindow.Show();
     }
 
@@ -89,6 +100,12 @@ public partial class App : Application
         _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
+    }
+
+    public static Task<CoreWebView2Environment> GetSharedWebViewEnvironmentAsync()
+    {
+        _sharedWebViewEnvTask ??= CoreWebView2Environment.CreateAsync(null, GetWebViewUserDataFolder());
+        return _sharedWebViewEnvTask;
     }
 
     public static string GetWebViewUserDataFolder()

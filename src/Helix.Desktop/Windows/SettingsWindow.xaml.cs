@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Interop;
 using Helix.Core.Storage;
+using Helix.Desktop.Native;
 using Helix.Desktop.Services;
 using Microsoft.Web.WebView2.Core;
 using MessageBox = System.Windows.MessageBox;
@@ -11,29 +13,48 @@ public partial class SettingsWindow : Window
 {
     private readonly HelixAppController _controller;
     private readonly string _initialTab;
+    private IntPtr _hwnd;
     private bool _webReady;
+    private bool _revealed;
+    private bool _cloakedViaDwm;
 
     public SettingsWindow(HelixAppController controller, string initialTab = "general")
     {
         _controller = controller;
         _initialTab = initialTab;
         InitializeComponent();
+
+        // Set transparent background BEFORE EnsureCoreWebView2Async to prevent white init flash
+        WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+
         SourceInitialized += (_, _) =>
         {
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            Helix.Desktop.Native.Win32Interop.EnableTransparentFramelessDwm(hwnd);
-            var src = System.Windows.Interop.HwndSource.FromHwnd(hwnd);
+            _hwnd = new WindowInteropHelper(this).Handle;
+            Win32Interop.EnableTransparentFramelessDwm(_hwnd);
+            _cloakedViaDwm = Win32Interop.SetDwmCloak(_hwnd, true);
+            var src = HwndSource.FromHwnd(_hwnd);
             if (src?.CompositionTarget is not null)
                 src.CompositionTarget.BackgroundColor = System.Windows.Media.Colors.Transparent;
+            src?.AddHook(WndProc);
         };
         Loaded += OnLoaded;
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == 0x0014 /* WM_ERASEBKGND */)
+        {
+            handled = true;
+            return new IntPtr(1);
+        }
+        return IntPtr.Zero;
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, App.GetWebViewUserDataFolder());
+            var env = await App.GetSharedWebViewEnvironmentAsync();
             await WebView.EnsureCoreWebView2Async(env);
             WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
             WebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
@@ -55,6 +76,11 @@ public partial class SettingsWindow : Window
                         try { DragMove(); } catch { }
                         return;
                     }
+                    if (action == "firstPaintReady")
+                    {
+                        RevealAfterFirstPaint();
+                        return;
+                    }
                     await _controller.HandleWebMessageAsync(args.WebMessageAsJson, "settings");
                 }
                 catch { }
@@ -67,12 +93,29 @@ public partial class SettingsWindow : Window
                 SelectTab(_initialTab);
             };
 
-            WebView.CoreWebView2.Navigate("https://helix.local/settings.html");
+            string glass = Uri.EscapeDataString(_controller.State.Config.GlassPreset ?? "soft");
+            WebView.CoreWebView2.Navigate($"https://helix.local/settings.html?glass={glass}");
         }
         catch (Exception ex)
         {
+            RevealAfterFirstPaint();
             MessageBox.Show($"打开设置中心失败：{ex.Message}", "Helix 设置中心");
         }
+    }
+
+    public void RevealAfterFirstPaint()
+    {
+        if (_revealed) return;
+        _revealed = true;
+        Dispatcher.Invoke(() =>
+        {
+            if (_cloakedViaDwm)
+            {
+                Win32Interop.SetDwmCloak(_hwnd, false);
+                _cloakedViaDwm = false;
+            }
+            Activate();
+        });
     }
 
     public void SelectTab(string tab)
@@ -84,6 +127,11 @@ public partial class SettingsWindow : Window
     {
         if (!_webReady || WebView.CoreWebView2 is null) return;
         string json = JsonSerializer.Serialize(payload, HelixStore.JsonOptions);
+        if (Dispatcher.CheckAccess())
+        {
+            try { WebView.CoreWebView2?.PostWebMessageAsJson(json); } catch { }
+            return;
+        }
         Dispatcher.BeginInvoke(() =>
         {
             try { WebView.CoreWebView2?.PostWebMessageAsJson(json); } catch { }

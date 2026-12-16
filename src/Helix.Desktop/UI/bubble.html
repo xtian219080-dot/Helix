@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Helix 主动询问</title>
+  <style>html,body{background:transparent!important;}</style>
   <link rel="stylesheet" href="common.css" />
   <style>
     body {
@@ -230,6 +231,13 @@
       }, 100);
 
       render();
+      if (isNative) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            window.chrome.webview.postMessage({ action: "firstPaintReady", surface: "bubble" });
+          });
+        });
+      }
     })();
   </script>
 </body>

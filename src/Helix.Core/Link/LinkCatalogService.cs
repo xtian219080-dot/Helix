@@ -59,7 +59,8 @@ public static class LinkCatalogService
         ["gemini"] = ["gemini", "google gemini"],
         ["notebooklm"] = ["notebooklm", "notebook lm"],
         ["pubmed"] = ["pubmed", "文献检索"],
-        ["blender"] = ["blender", "blender.exe"]
+        ["blender"] = ["blender", "blender.exe"],
+        ["antigravity"] = ["antigravity", "antigravity.exe", "agy", "google antigravity"]
     };
 
     public static bool IsSystemNoisePath(string? path)

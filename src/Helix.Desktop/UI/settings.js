@@ -279,6 +279,21 @@
           </div>
         </div>
         <div class="card">
+          <div class="card-title">Sense 输入能力注册表（按需低成本分级感知）</div>
+          ${(state.senseCapabilities || []).length === 0
+            ? `<div style="font-size:12px;color:var(--text-muted);">等待感知注册表同步…</div>`
+            : (state.senseCapabilities || []).map((cap) => `
+              <div class="list-item">
+                <div>
+                  <div style="font-size:13px;color:#edf3ff;font-weight:600;">${esc(cap.name)} <span class="kind-tag">${cap.available ? "可用" : "未授权/关闭"}</span></div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${esc(cap.informationProvided)}</div>
+                </div>
+                <div style="font-size:11px;color:var(--text-muted);text-align:right;white-space:nowrap;">
+                  成本:${esc(cap.cost)} · 隐私:${esc(cap.privacySensitivity)} · TTL:${cap.ttlSeconds}s
+                </div>
+              </div>`).join("")}
+        </div>
+        <div class="card">
           <div class="card-title">各类主动建议频率</div>
           ${offerNames.map((name, i) => {
             const disabled = Boolean((c.disabledOfferMask || 0) & (1 << i));
@@ -292,11 +307,46 @@
         </div>`;
     } else if (activeTab === "memory") {
       const notes = state.memoryNotes || [];
+      const matters = state.matters || [];
+      const snapshots = state.recentContextSnapshots || [];
       const msgs = (state.messages || []).filter((m) => !memFilter || (m.content || "").toLowerCase().includes(memFilter.toLowerCase()));
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>记忆 · Strand</h2>
-          <p>所有对话与偏好统一沉淀为连续记忆，不再被旧版工作空间割裂</p>
+          <h2>记忆与事情 · Matter &amp; Context</h2>
+          <p>内部按「事情 Matter」受控隔离上下文，按 Token 预算组装，绝不把无限增长的历史全塞给模型</p>
+        </div>
+        <div class="card">
+          <div class="card-title">正在推进的事情（Matter · ${matters.length} 项）</div>
+          <div class="btn-row" style="margin-bottom:10px;">
+            <input id="newMatterTitle" class="input" style="width:180px;" placeholder="事情名称（如 解剖学复习）" />
+            <input id="newMatterGoal" class="input" style="flex:1;" placeholder="目标或下一步摘要" />
+            <input id="newMatterTool" class="input" style="width:120px;" placeholder="常用工具（可选）" />
+            <button id="btnAddMatter" class="btn primary">新建事情</button>
+          </div>
+          ${matters.map((m) => `
+            <div class="list-item">
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:13px;color:#fff;font-weight:600;">
+                  ${esc(m.title)} ${state.activeMatterId === m.id ? `<span class="kind-tag" style="color:var(--digital);border-color:rgba(117,243,219,0.4);">当前活跃</span>` : `<span class="kind-tag">${esc(m.status)}</span>`}
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">${esc(m.summary || m.goal || "")}</div>
+              </div>
+              <button class="btn" style="padding:3px 9px;font-size:11.5px;" data-select-matter="${esc(m.id)}">${state.activeMatterId === m.id ? "当前" : "切换"}</button>
+            </div>`).join("")}
+        </div>
+        <div class="card">
+          <div class="card-title">最近上下文 Token 预算审计（不含剪贴板正文与隐私原文）</div>
+          ${snapshots.length === 0
+            ? `<div style="font-size:12px;color:var(--text-muted);">尚未发生模型调用上下文组装记录。</div>`
+            : snapshots.slice(-5).reverse().map((s) => `
+              <div class="list-item">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:12.5px;color:#eef5ff;font-weight:600;">${esc(s.matterTitle)} · ${s.usedTokens} / ${s.budgetTokens} tokens ${s.truncated ? '<span class="kind-tag">已按预算截断</span>' : ""}</div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">
+                    历史 ${s.historyTurnsIncluded}/${s.historyTurnsTotal} 条 · 记忆命中 ${s.memoryHitsCount} · 感知 ${s.perceptionEventsIncluded} · 来源：${esc((s.sources || []).map((x) => `${x.label}(${x.tokens}t)`).join(" / "))}
+                  </div>
+                </div>
+              </div>`).join("")}
         </div>
         <div class="card">
           <div class="card-title">个人偏好与长期目标</div>
@@ -306,6 +356,7 @@
               <option value="goal">长期目标</option>
               <option value="habit">习惯</option>
               <option value="fact">背景</option>
+              <option value="correction">纠正</option>
             </select>
             <input id="noteInput" class="input" style="flex:1;" placeholder="添加一条让 Helix 长期记住的理解，例如：我常用 NotebookLM 复习解剖学" />
             <button id="btnAddNote" class="btn primary">添加</button>
@@ -323,7 +374,7 @@
         </div>
         <div class="card">
           <div class="card-title">
-            <span>连续对话记录（${(state.messages || []).length} 条）</span>
+            <span>原始对话归档（${(state.messages || []).length} 条 · 默认不全量进入 Prompt）</span>
             <button id="btnClearAllMsgs" class="btn danger" style="padding:4px 10px;font-size:11.5px;">清空全部对话</button>
           </div>
           <input id="memSearch" class="input" style="margin-bottom:10px;" value="${esc(memFilter)}" placeholder="搜索历史对话内容…" />
@@ -463,26 +514,41 @@
           </div>
         </div>`;
     } else if (activeTab === "about") {
+      const milestones = state.startupMilestones || [];
+      const runs = state.recentActionRuns || [];
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>关于 Helix v0.15</h2>
-          <p>人的数字延伸 · 从意图到行动，自然无摩擦</p>
+          <h2>关于 Helix v0.16</h2>
+          <p>人的数字延伸 · 零闪屏、双螺旋状态联动、受控上下文与意图即准备</p>
         </div>
         <div class="card">
-          <div class="card-title">三大日常形态</div>
-          <div style="font-size:13px;color:#dce8fc;line-height:1.8;">
-            <strong>双螺旋</strong>（待机感知与一键唤醒） → <strong>输入与对话</strong>（统一磨砂玻璃与微信式气泡） → <strong>设置中心</strong>（资源、记忆、智能与权限统一收纳）
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-title">v0.15 体验重构亮点</div>
+          <div class="card-title">v0.16 核心升级</div>
           <ul style="margin-left:18px;font-size:12.5px;color:var(--text-secondary);line-height:1.8;">
-            <li>双螺旋与对话框一体化：上侧薄荷青 Digital Strand 随对话向上生长，下侧淡紫 Human Strand 承载输入</li>
-            <li>微信式自适应聊天气泡：完整 Markdown、代码块一键复制、流式输出、引用与重新生成</li>
-            <li>彻底移除「工作空间」：无损迁移至 Link 全局资源、Strand 连续记忆与 Reach 动态准备</li>
-            <li>重定义首页三键：<code>＋</code> 统一多模态输入（含区域截图）、<code>···</code> 双栏设置中心、<code>↑</code> 智能直达</li>
-            <li>消除低风险重复确认（打开 QQ 等零弹窗直达），AI 每轮自动获取授权上下文</li>
+            <li><strong>闪屏根治</strong>：DWM Cloak + WebView2 透明预初始化 + 固定舞台 <code>SetWindowRgn</code> 零尺寸跳变展开/收起</li>
+            <li><strong>统一权威状态源 &amp; 双螺旋联动</strong>：11 种阶段纯函数映射，青链=输入与感知，紫链=推理与行动，横档=理解与验证</li>
+            <li><strong>Matter 事情与受控 Token 上下文</strong>：按事情隔离对话、按预算组装上下文并记录来源审计</li>
+            <li><strong>意图即准备与真实校验</strong>：仅启动已授权资源，Win32 句柄与剪贴板 SHA-256 读回校验，绝不谎报成功</li>
           </ul>
+        </div>
+        <div class="card">
+          <div class="card-title">启动链路毫秒打点（本地零闪屏诊断 · logs/startup-trace.jsonl）</div>
+          ${milestones.length === 0
+            ? `<div style="font-size:12px;color:var(--text-muted);">当前处于演示模式或尚未记录启动打点。</div>`
+            : `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-size:11.5px;">` +
+              milestones.map((m) => `<div style="padding:5px 8px;border-radius:8px;background:rgba(255,255,255,0.035);display:flex;justify-content:space-between;gap:8px;"><span style="color:#dce8ff;">${esc(m.name)}</span><span style="color:var(--digital);font-family:var(--font-mono);">${m.elapsedMs}ms</span></div>`).join("") +
+              `</div>`}
+        </div>
+        <div class="card">
+          <div class="card-title">最近受控行动与验证记录（${runs.length} 次 · 不记录剪贴板正文）</div>
+          ${runs.length === 0
+            ? `<div style="font-size:12px;color:var(--text-muted);">暂无行动执行记录。可在输入栏说「我要开发下一代了」触发意图即准备闭环。</div>`
+            : runs.slice(-5).reverse().map((r) => `
+              <div class="list-item">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:12.5px;color:#fff;font-weight:600;">${esc(r.matterTitle)} → ${esc(r.targetToolName)} <span class="kind-tag">${esc(r.status)}</span></div>
+                  <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${esc(r.feedbackMessage)}${r.generatedContentSha256Prefix ? ` · 摘要:${esc(r.generatedContentSha256Prefix)}` : ""}</div>
+                </div>
+              </div>`).join("")}
         </div>`;
     }
 
@@ -548,6 +614,17 @@
       });
     });
 
+    document.getElementById("btnAddMatter")?.addEventListener("click", () => {
+      const title = document.getElementById("newMatterTitle")?.value?.trim() || "";
+      const goal = document.getElementById("newMatterGoal")?.value?.trim() || "";
+      const preferredTool = document.getElementById("newMatterTool")?.value?.trim() || "";
+      if (!title) return;
+      send({ action: "createMatter", title, goal, preferredTool });
+    });
+    contentPane.querySelectorAll("[data-select-matter]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "selectMatter", id: el.dataset.selectMatter }));
+    });
+
     document.getElementById("btnAddNote")?.addEventListener("click", () => {
       const content = document.getElementById("noteInput").value.trim();
       const category = document.getElementById("noteCat").value;
@@ -611,6 +688,17 @@
   document.getElementById("btnMin").addEventListener("click", () => send({ action: "minimizeSettings" }));
   document.getElementById("btnClose").addEventListener("click", () => send({ action: "closeSettings" }));
 
+  let sentFirstPaint = false;
+  function emitFirstPaintOnce() {
+    if (sentFirstPaint || !isNative) return;
+    sentFirstPaint = true;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        window.chrome.webview.postMessage({ action: "firstPaintReady", surface: "settings" });
+      });
+    });
+  }
+
   // Incoming Host Messages
   if (isNative) {
     window.chrome.webview.addEventListener("message", (ev) => {
@@ -621,10 +709,12 @@
         const ae = document.activeElement;
         const editingText = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA") && ae.type !== "checkbox";
         if (!editingText) renderContent();
+        emitFirstPaintOnce();
       } else if (msg.type === "selectTab") {
         activeTab = msg.tab || "general";
         renderSidebar();
         renderContent();
+        emitFirstPaintOnce();
       } else if (msg.type === "apiTestResult") {
         apiTestState = { ok: msg.ok, message: msg.message };
         renderContent();

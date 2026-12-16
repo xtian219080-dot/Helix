@@ -1,16 +1,22 @@
 using System.Text.Json.Serialization;
+using Helix.Core.Actions;
+using Helix.Core.Context;
 
 namespace Helix.Core.Models;
 
 public sealed class HelixState
 {
-    public string Version { get; set; } = "0.15.0";
+    public string Version { get; set; } = "0.16.0";
     public HelixConfig Config { get; set; } = new();
     public List<LinkResource> Resources { get; set; } = new();
     public List<StrandMessage> Messages { get; set; } = new();
     public List<StrandMemoryNote> MemoryNotes { get; set; } = new();
     public List<AppPairRule> PairRules { get; set; } = new();
     public List<ScenePrepRule> SceneRules { get; set; } = new();
+    public List<HelixMatter> Matters { get; set; } = new();
+    public string? ActiveMatterId { get; set; }
+    public List<ContextSnapshot> RecentContextSnapshots { get; set; } = new();
+    public List<ActionRun> RecentActionRuns { get; set; } = new();
     public MigrationSummary? Migration { get; set; }
 }
 
@@ -33,14 +39,15 @@ public sealed class HelixConfig
     public double AnchorX { get; set; } = -1; // -1 means auto right-center
     public double AnchorY { get; set; } = -1;
 
-    // 智能 Intelligence (Nexus)
+    // 智能 Intelligence (Nexus / Prime)
     public string Endpoint { get; set; } = "";
     public string Model { get; set; } = "";
     public bool RememberKey { get; set; } = true;
     public string CustomGuidance { get; set; } = "";
     public bool AutoContextEnabled { get; set; } = true;
+    public int ContextBudgetTokens { get; set; } = 3200;
 
-    // 感知 Perception (Pulse)
+    // 感知 Perception (Pulse / Sense)
     public bool PulseEnabled { get; set; } = false;
     public bool WindowTitleEnabled { get; set; } = false;
     public bool FocusProtection { get; set; } = true;
@@ -100,16 +107,21 @@ public sealed class StrandMessage
     public List<InputAttachment> Attachments { get; set; } = new();
     public string? QuotedText { get; set; }
     public string? ContextBadge { get; set; }
+    public string? MatterId { get; set; }
     public bool Interrupted { get; set; } = false;
 }
 
 public sealed class StrandMemoryNote
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
-    public string Category { get; set; } = "preference"; // preference | goal | habit | fact
+    public string Category { get; set; } = "preference"; // preference | goal | habit | fact | correction
     public string Content { get; set; } = "";
     public string Source { get; set; } = "user"; // user | migrated | auto
+    public string EvidenceKind { get; set; } = "user_explicit"; // observed | user_explicit | inferred
+    public double Confidence { get; set; } = 1.0;
+    public string? MatterId { get; set; }
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public sealed class AppPairRule

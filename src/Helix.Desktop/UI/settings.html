@@ -4,10 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Helix 设置中心</title>
+  <style>html,body{background:transparent!important;}</style>
   <link rel="stylesheet" href="common.css" />
   <link rel="stylesheet" href="settings.css" />
 </head>
 <body>
+  <script>
+    (function(){
+      var g = new URLSearchParams(location.search).get("glass");
+      if (g === "light") document.body.classList.add("glass-light");
+      else if (g === "solid") document.body.classList.add("glass-solid");
+    })();
+  </script>
   <div class="settings-shell">
     <div id="titlebar" class="titlebar">
       <div class="brand-group">
@@ -16,7 +24,7 @@
           <path d="M17 2c0 5.5-10 5.5-10 10s10 4.5 10 10" stroke="#bca2ff" stroke-width="2.3" stroke-linecap="round"/>
         </svg>
         <span class="brand-title">Helix 设置中心</span>
-        <span class="version-pill">v0.15</span>
+        <span class="version-pill">v0.16</span>
       </div>
       <div class="win-controls">
         <button id="btnMin" class="win-btn" title="最小化">

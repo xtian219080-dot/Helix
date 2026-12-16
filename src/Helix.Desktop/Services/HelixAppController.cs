@@ -4,12 +4,17 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
+using Helix.Core;
+using Helix.Core.Actions;
+using Helix.Core.Context;
 using Helix.Core.Link;
 using Helix.Core.Migration;
 using Helix.Core.Models;
 using Helix.Core.Nexus;
 using Helix.Core.Pulse;
 using Helix.Core.Reach;
+using Helix.Core.Sense;
+using Helix.Core.State;
 using Helix.Core.Storage;
 using Helix.Desktop.Native;
 using Helix.Desktop.Windows;
@@ -20,8 +25,9 @@ using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 namespace Helix.Desktop.Services;
 
 /// <summary>
-/// Central coordinator bridging Helix.Core with native Windows capabilities (Pulse, Link, Reach,
-/// Credential Vault, v0.14.1 migration) and the three Helix v0.15 UI surfaces:
+/// Central coordinator bridging Helix.Core with native Windows capabilities (Sense/Pulse, Link, Reach,
+/// Matter Context, Controlled Action Executor, Unified Authoritative RuntimeStore, Credential Vault,
+/// v0.14.1 migration) and the three Helix UI surfaces:
 /// Gate (DNA + Input + Chat), Settings Center, and Proactive Inquiry Bubble.
 /// </summary>
 public sealed class HelixAppController : IDisposable
@@ -29,16 +35,23 @@ public sealed class HelixAppController : IDisposable
     private readonly HelixStore _store;
     private readonly PulseEngine _pulse = new();
     private readonly NexusChatClient _chatClient = new();
+    private readonly HelixRuntimeStore _runtime = new();
+    private readonly WindowsActionEnvironment _actionEnv = new();
+    private readonly ActionExecutor _actionExecutor;
     private readonly DispatcherTimer _pulseTimer;
     private readonly string _dataDir;
 
     private CancellationTokenSource? _activeChatCts;
+    private CancellationTokenSource? _activeActionCts;
+    private ActionRun? _lastActionRun;
     private DateTimeOffset _lastAiProactiveCheck = DateTimeOffset.MinValue;
     private string _apiKey = "";
     private bool _isStreaming;
     private bool _isGateExpanded;
+    private string _lastPublishedPerceptionKey = "";
 
     public HelixState State { get; private set; }
+    public HelixRuntimeStore Runtime => _runtime;
     public GateWindow? GateWindow { get; set; }
     public SettingsWindow? SettingsWindow { get; private set; }
     public BubbleWindow? BubbleWindow { get; private set; }
@@ -54,9 +67,15 @@ public sealed class HelixAppController : IDisposable
             protect: bytes => Win32Interop.DpapiProtect(bytes) ?? bytes,
             unprotect: bytes => Win32Interop.DpapiUnprotect(bytes) ?? bytes);
 
+        _actionExecutor = new ActionExecutor(_actionEnv, _runtime);
+        _runtime.Changed += OnRuntimeStateChanged;
+
         State = InitializeOrMigrateState(localAppData);
+        MatterContextAssembler.EnsureDefaultMatters(State);
         LoadApiKeyFromVault();
         State.Config.AutoStart = AutoStartHelper.IsEnabled();
+
+        InitializeAuthoritativeRuntimeState();
 
         if (State.Config.AutoDiscoverAppsOnStart && State.Resources.Count < 15)
         {
@@ -79,18 +98,89 @@ public sealed class HelixAppController : IDisposable
         _pulseTimer.Start();
     }
 
+    private void InitializeAuthoritativeRuntimeState()
+    {
+        var activeMatter = State.Matters.FirstOrDefault(m => m.Id == State.ActiveMatterId)
+            ?? State.Matters.FirstOrDefault(m => m.Status == "active");
+        if (activeMatter is not null && string.IsNullOrWhiteSpace(State.ActiveMatterId))
+            State.ActiveMatterId = activeMatter.Id;
+
+        var lastCtx = State.RecentContextSnapshots.LastOrDefault();
+        bool hasApi = !string.IsNullOrWhiteSpace(State.Config.Endpoint) && !string.IsNullOrWhiteSpace(State.Config.Model);
+
+        _runtime.Update(
+            source: "controller_init",
+            phase: HelixPhase.Idle,
+            phaseReason: "核心子系统初始化完成",
+            activeMatter: activeMatter is not null
+                ? new ActiveMatterRef
+                {
+                    Id = activeMatter.Id,
+                    Title = activeMatter.Title,
+                    Status = activeMatter.Status,
+                    Goal = activeMatter.Goal,
+                    UpdatedAtUtc = activeMatter.UpdatedAtUtc
+                }
+                : null,
+            context: new RuntimeContextState
+            {
+                UsedTokens = lastCtx?.UsedTokens ?? 0,
+                BudgetTokens = State.Config.ContextBudgetTokens > 0 ? State.Config.ContextBudgetTokens : MatterContextAssembler.DefaultTokenBudget,
+                MemoryCount = lastCtx?.MemoryHitsCount ?? 0,
+                HistoryTurnsIncluded = lastCtx?.HistoryTurnsIncluded ?? 0,
+                HistoryTurnsTotal = State.Messages.Count,
+                Truncated = lastCtx?.Truncated ?? false,
+                Sources = lastCtx?.Sources ?? new List<ContextSourceUsage>()
+            },
+            perception: new RuntimePerceptionState
+            {
+                Status = State.Config.PulseEnabled ? "idle" : "disabled",
+                FocusState = "unknown",
+                InterruptionCost = 0.5,
+                Confidence = 0.0
+            },
+            memory: new RuntimeMemoryState
+            {
+                Status = State.Config.KeepMemory ? "idle" : "disabled",
+                HitCount = 0,
+                TotalCount = State.MemoryNotes.Count
+            },
+            health: hasApi
+                ? new RuntimeHealthState { Status = "ok", Message = "运行正常", Code = "ok" }
+                : new RuntimeHealthState { Status = "warning", Message = "未配置云端模型接口（本地准备与感知可用）", Code = "no_api" });
+    }
+
+    private void OnRuntimeStateChanged(HelixRuntimeSnapshot snapshot)
+    {
+        var payload = new
+        {
+            type = "runtimeState",
+            runtime = snapshot,
+            visual = HelixVisualMapper.DeriveHelixVisual(snapshot)
+        };
+        GateWindow?.PostToWeb(payload);
+        SettingsWindow?.PostToWeb(payload);
+    }
+
+    public void FlushStartupDiagnostics()
+    {
+        StartupTracer.FlushToDisk(_dataDir);
+    }
+
     private HelixState InitializeOrMigrateState(string localAppData)
     {
         if (_store.Exists)
         {
             var loaded = _store.LoadOrCreate();
             LinkCatalogService.SeedDefaultResources(loaded);
+            MatterContextAssembler.EnsureDefaultMatters(loaded);
             return loaded;
         }
 
         var state = new HelixState();
         TryMigrateFromLegacyV0141(localAppData, state);
         LinkCatalogService.SeedDefaultResources(state);
+        MatterContextAssembler.EnsureDefaultMatters(state);
         _store.Save(state);
         return state;
     }
@@ -156,6 +246,15 @@ public sealed class HelixAppController : IDisposable
     {
         _isGateExpanded = expanded;
         if (expanded) HideBubble();
+
+        var cur = _runtime.GetSnapshot().PhaseEnum;
+        if (!_isStreaming && cur is not (HelixPhase.Acting or HelixPhase.Verifying or HelixPhase.Thinking))
+        {
+            _runtime.TrySetPhase(
+                expanded ? HelixPhase.Awake : HelixPhase.Idle,
+                "gate_surface",
+                expanded ? "用户唤醒 Helix" : "用户收起为双螺旋");
+        }
     }
 
     public void OpenSettings(string? initialTab = null)
@@ -202,23 +301,35 @@ public sealed class HelixAppController : IDisposable
         });
     }
 
-    public object BuildFullUiPayload() => new
+    public object BuildFullUiPayload()
     {
-        version = State.Version,
-        config = State.Config,
-        hasApiKey = !string.IsNullOrWhiteSpace(_apiKey),
-        apiKeyMask = MaskKey(_apiKey),
-        apiPresets = NexusPromptBuilder.BuiltInPresets,
-        resources = State.Resources,
-        messages = State.Messages,
-        memoryNotes = State.MemoryNotes,
-        pairRules = State.PairRules,
-        sceneRules = State.SceneRules,
-        migration = State.Migration,
-        pulseSnapshot = _pulse.LastExternalSnapshot,
-        dataDir = _dataDir,
-        isStreaming = _isStreaming
-    };
+        var snap = _runtime.GetSnapshot();
+        return new
+        {
+            version = State.Version,
+            config = State.Config,
+            hasApiKey = !string.IsNullOrWhiteSpace(_apiKey),
+            apiKeyMask = MaskKey(_apiKey),
+            apiPresets = NexusPromptBuilder.BuiltInPresets,
+            resources = State.Resources,
+            messages = State.Messages,
+            memoryNotes = State.MemoryNotes,
+            pairRules = State.PairRules,
+            sceneRules = State.SceneRules,
+            matters = State.Matters,
+            activeMatterId = State.ActiveMatterId,
+            recentContextSnapshots = State.RecentContextSnapshots.TakeLastCompat(8).ToList(),
+            recentActionRuns = State.RecentActionRuns.TakeLastCompat(8).ToList(),
+            senseCapabilities = SenseCapabilityRegistry.EvaluateCapabilities(State.Config, _pulse.LastExternalSnapshot.Valid),
+            startupMilestones = StartupTracer.GetSnapshot(),
+            runtime = snap,
+            visual = HelixVisualMapper.DeriveHelixVisual(snap),
+            migration = State.Migration,
+            pulseSnapshot = _pulse.LastExternalSnapshot,
+            dataDir = _dataDir,
+            isStreaming = _isStreaming
+        };
+    }
 
     public void BroadcastState()
     {
@@ -237,6 +348,93 @@ public sealed class HelixAppController : IDisposable
         {
             case "ready":
                 BroadcastState();
+                break;
+
+            case "firstPaintReady":
+            {
+                if (sourceSurface == "gate")
+                {
+                    if (root.TryGetProperty("timings", out var timingsEl) && timingsEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in timingsEl.EnumerateArray())
+                        {
+                            string name = item.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                            string? detail = item.TryGetProperty("detail", out var d) ? d.GetString() : null;
+                            if (!string.IsNullOrWhiteSpace(name))
+                                StartupTracer.Mark($"web_{name}", detail);
+                        }
+                    }
+                    StartupTracer.Mark("first_paint_committed", "gate");
+                    GateWindow?.RevealAfterFirstPaint("deterministic_first_paint");
+                }
+                break;
+            }
+
+            case "selectMatter":
+            {
+                string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(id) && State.Matters.Any(m => m.Id == id))
+                {
+                    var selected = MatterContextAssembler.SetActiveMatter(State, id);
+                    _runtime.Update(
+                        source: "user_matter_switch",
+                        activeMatter: new ActiveMatterRef
+                        {
+                            Id = selected.Id,
+                            Title = selected.Title,
+                            Status = selected.Status,
+                            Goal = selected.Goal,
+                            UpdatedAtUtc = selected.UpdatedAtUtc
+                        });
+                    SaveState();
+                    BroadcastState();
+                    GateWindow?.PostToWeb(new { type = "toast", text = $"已切换事情：{selected.Title}" });
+                }
+                break;
+            }
+
+            case "createMatter":
+            {
+                string title = root.TryGetProperty("title", out var tEl) ? tEl.GetString()?.Trim() ?? "" : "";
+                string goal = root.TryGetProperty("goal", out var gEl) ? gEl.GetString()?.Trim() ?? "" : "";
+                string tool = root.TryGetProperty("preferredTool", out var toolEl) ? toolEl.GetString()?.Trim() ?? "" : "";
+                string kwRaw = root.TryGetProperty("keywords", out var kEl) ? kEl.GetString() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(title))
+                {
+                    var kws = kwRaw.Split([',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries);
+                    var created = MatterContextAssembler.CreateMatter(State, title, goal, kws, tool);
+                    _runtime.Update(
+                        source: "user_matter_create",
+                        activeMatter: new ActiveMatterRef
+                        {
+                            Id = created.Id,
+                            Title = created.Title,
+                            Status = created.Status,
+                            Goal = created.Goal,
+                            UpdatedAtUtc = created.UpdatedAtUtc
+                        });
+                    SaveState();
+                    BroadcastState();
+                }
+                break;
+            }
+
+            case "retryLastActionClipboard":
+            {
+                if (_lastActionRun is not null)
+                {
+                    var (verified, message) = await _actionExecutor.RetryClipboardWriteAsync(_lastActionRun);
+                    SaveState();
+                    BroadcastState();
+                    GateWindow?.PostToWeb(new { type = "toast", text = message });
+                    if (verified)
+                        GateWindow?.PostToWeb(new { type = "actionExecuted", text = message, collapse = false });
+                }
+                break;
+            }
+
+            case "cancelActiveAction":
+                _activeActionCts?.Cancel();
                 break;
 
             case "requestWakeStage":
@@ -444,6 +642,15 @@ public sealed class HelixAppController : IDisposable
 
         if (!forceAi)
         {
+            // 1. Semantic Intent-to-Prep ("我要开发下一代了", "继续 Helix", "开始做下一代", "把研发提示词放进 Antigravity")
+            var prep = ActionPlanner.TryPlanIntentToPrep(State, text, _pulse.LastExternalSnapshot, DateTimeOffset.UtcNow);
+            if (prep.Matched && prep.Plan is not null)
+            {
+                await ExecuteIntentToPrepAsync(prep);
+                return;
+            }
+
+            // 2. Direct low-risk resource open / scene prep / continuity
             var decision = IntentRouter.Route(State, text, attachments.Count > 0);
             switch (decision.Kind)
             {
@@ -522,11 +729,72 @@ public sealed class HelixAppController : IDisposable
         await RunNexusTurnAsync(text, quotedText, attachments);
     }
 
+    private async Task ExecuteIntentToPrepAsync(PlannedPrepIntent prep)
+    {
+        _activeActionCts?.Cancel();
+        _activeActionCts?.Dispose();
+        _activeActionCts = new CancellationTokenSource();
+
+        var run = await _actionExecutor.ExecutePrepRunAsync(
+            State,
+            prep,
+            _pulse.LastExternalSnapshot,
+            DateTimeOffset.Now,
+            customPromptGenerator: null,
+            ct: _activeActionCts.Token);
+
+        _lastActionRun = run;
+        State.RecentActionRuns.Add(run);
+        if (State.RecentActionRuns.Count > 20)
+            State.RecentActionRuns.RemoveRange(0, State.RecentActionRuns.Count - 20);
+
+        if (prep.Matter is not null && run.Status == "succeeded")
+        {
+            MatterContextAssembler.RecordMilestone(
+                prep.Matter,
+                decision: null,
+                nextStep: null);
+            if (prep.AuthorizedResource is not null)
+                RecordResourceUse(prep.AuthorizedResource.Path, prep.AuthorizedResource.Id);
+        }
+
+        SaveState();
+        BroadcastState();
+
+        if (run.Status == "succeeded")
+        {
+            GateWindow?.PostToWeb(new
+            {
+                type = "actionExecuted",
+                text = run.FeedbackMessage,
+                collapse = false
+            });
+        }
+        else
+        {
+            GateWindow?.PostToWeb(new
+            {
+                type = "inlineAction",
+                kind = "action_result",
+                status = run.Status,
+                reason = run.FeedbackMessage,
+                hasPreservedPrompt = !string.IsNullOrEmpty(run.PreservedClipboardContent),
+                missingTool = prep.AuthorizedResource is null ? run.TargetToolName : ""
+            });
+        }
+    }
+
     private async Task RunNexusTurnAsync(string text, string? quotedText, List<InputAttachment> attachments)
     {
         if (_isStreaming) return;
         if (string.IsNullOrWhiteSpace(State.Config.Endpoint) || string.IsNullOrWhiteSpace(State.Config.Model))
         {
+            _runtime.Update(
+                source: "nexus",
+                phase: HelixPhase.Offline,
+                phaseReason: "尚未配置 AI 接口",
+                health: new RuntimeHealthState { Status = "offline", Message = "尚未配置 AI 接口", Code = "no_api" });
+
             GateWindow?.PostToWeb(new
             {
                 type = "inlineAction",
@@ -539,21 +807,68 @@ public sealed class HelixAppController : IDisposable
         string userContent = NexusPromptBuilder.BuildUserContentText(text, quotedText, attachments);
         if (string.IsNullOrWhiteSpace(userContent) && attachments.Count == 0) return;
 
+        // Assemble budgeted, Matter-isolated context (NEVER dumps raw unlimited history!)
+        var currentSnap = _runtime.GetSnapshot();
+        var assembled = MatterContextAssembler.AssembleContext(
+            State,
+            userContent,
+            _pulse.LastExternalSnapshot,
+            DateTimeOffset.Now,
+            attachments,
+            currentSnap.Action);
+
+        State.RecentContextSnapshots.Add(assembled.Snapshot);
+        if (State.RecentContextSnapshots.Count > 15)
+            State.RecentContextSnapshots.RemoveRange(0, State.RecentContextSnapshots.Count - 15);
+
+        _runtime.Update(
+            source: "context_assembler",
+            phase: HelixPhase.Thinking,
+            phaseReason: $"已为「{assembled.Snapshot.MatterTitle}」组装受控上下文 ({assembled.Snapshot.UsedTokens}/{assembled.Snapshot.BudgetTokens} tokens)",
+            activeMatter: assembled.ActiveMatter is not null
+                ? new ActiveMatterRef
+                {
+                    Id = assembled.ActiveMatter.Id,
+                    Title = assembled.ActiveMatter.Title,
+                    Status = assembled.ActiveMatter.Status,
+                    Goal = assembled.ActiveMatter.Goal,
+                    UpdatedAtUtc = assembled.ActiveMatter.UpdatedAtUtc
+                }
+                : null,
+            context: new RuntimeContextState
+            {
+                UsedTokens = assembled.Snapshot.UsedTokens,
+                BudgetTokens = assembled.Snapshot.BudgetTokens,
+                MemoryCount = assembled.Snapshot.MemoryHitsCount,
+                HistoryTurnsIncluded = assembled.Snapshot.HistoryTurnsIncluded,
+                HistoryTurnsTotal = assembled.Snapshot.HistoryTurnsTotal,
+                Truncated = assembled.Snapshot.Truncated,
+                Sources = assembled.Snapshot.Sources
+            },
+            memory: new RuntimeMemoryState
+            {
+                Status = assembled.RetrievedMemories.Count > 0 ? "retrieved" : "idle",
+                HitCount = assembled.RetrievedMemories.Count,
+                TotalCount = State.MemoryNotes.Count,
+                LastRetrievedUtc = DateTimeOffset.UtcNow
+            });
+
         var userMsg = new StrandMessage
         {
             Role = "user",
             Content = userContent,
             QuotedText = quotedText,
             Attachments = attachments,
-            ContextBadge = BuildContextBadge(attachments)
+            MatterId = assembled.ActiveMatter?.Id,
+            ContextBadge = BuildContextBadge(attachments, assembled)
         };
         var assistantMsg = new StrandMessage
         {
             Role = "assistant",
-            Content = ""
+            Content = "",
+            MatterId = assembled.ActiveMatter?.Id
         };
 
-        var historyBefore = State.Messages.ToList();
         State.Messages.Add(userMsg);
         State.Messages.Add(assistantMsg);
         _isStreaming = true;
@@ -566,18 +881,12 @@ public sealed class HelixAppController : IDisposable
             assistantMessage = assistantMsg
         });
 
-        string sysPrompt = NexusPromptBuilder.BuildSystemPrompt(
-            State,
-            _pulse.LastExternalSnapshot,
-            DateTimeOffset.Now,
-            attachments);
-
         var result = await _chatClient.StreamChatAsync(
             State.Config.Endpoint,
             _apiKey,
             State.Config.Model,
-            sysPrompt,
-            historyBefore,
+            assembled.SystemPrompt,
+            assembled.SelectedHistory,
             userContent,
             attachments,
             delta =>
@@ -600,23 +909,37 @@ public sealed class HelixAppController : IDisposable
         {
             assistantMsg.Content = result.FullText;
             assistantMsg.Interrupted = false;
+            _runtime.Update(
+                source: "nexus",
+                phase: HelixPhase.Success,
+                phaseReason: "对话响应完成",
+                health: new RuntimeHealthState { Status = "ok", Message = "运行正常", Code = "ok" });
         }
         else if (result.PartialPreserved)
         {
             assistantMsg.Content = result.FullText;
             assistantMsg.Interrupted = true;
+            _runtime.Update(
+                source: "nexus",
+                phase: HelixPhase.Waiting,
+                phaseReason: "响应已中断，保留部分内容");
         }
         else
         {
             assistantMsg.Content = result.ErrorMessage ?? "请求失败，请检查接口配置。";
             assistantMsg.Interrupted = true;
+            _runtime.Update(
+                source: "nexus",
+                phase: HelixPhase.Error,
+                phaseReason: result.ErrorMessage ?? "模型调用失败",
+                health: new RuntimeHealthState { Status = "error", Message = result.ErrorMessage ?? "模型调用失败", Code = "nexus_error" });
         }
 
         if (State.Config.KeepMemory)
         {
-            // Keep up to 120 recent messages in continuous Strand memory
-            if (State.Messages.Count > 120)
-                State.Messages.RemoveRange(0, State.Messages.Count - 120);
+            // Keep full raw history archived up to 240 turns locally, while prompts only load budgeted Matter turns!
+            if (State.Messages.Count > 240)
+                State.Messages.RemoveRange(0, State.Messages.Count - 240);
             SaveState();
         }
 
@@ -645,14 +968,18 @@ public sealed class HelixAppController : IDisposable
         await RunNexusTurnAsync(prevUser.Content, prevUser.QuotedText, prevUser.Attachments);
     }
 
-    private string? BuildContextBadge(List<InputAttachment> attachments)
+    private string? BuildContextBadge(List<InputAttachment> attachments, AssembledContextResult? assembled = null)
     {
         var tags = new List<string>();
+        if (assembled?.ActiveMatter is not null)
+            tags.Add($"事情 · {assembled.ActiveMatter.Title}");
         if (State.Config.PulseEnabled && State.Config.ShareActivityWithAi &&
             _pulse.LastExternalSnapshot.IsFresh(DateTimeOffset.UtcNow, 300))
         {
             tags.Add($"感知 · {_pulse.LastExternalSnapshot.AppName}");
         }
+        if (assembled is not null)
+            tags.Add($"{assembled.Snapshot.UsedTokens}/{assembled.Snapshot.BudgetTokens} tok");
         if (attachments.Count > 0)
             tags.Add($"附件 · {attachments.Count}");
         return tags.Count > 0 ? string.Join(" · ", tags) : null;
@@ -1002,8 +1329,44 @@ public sealed class HelixAppController : IDisposable
         }
 
         // 2. Observe activity & update pre-wake snapshot + proactive candidate
+        var nowUtc = DateTimeOffset.UtcNow;
         var offer = _pulse.ObserveSample(
-            State.Config, State.PairRules, exe, title, idle, DateTimeOffset.UtcNow, isFull);
+            State.Config, State.PairRules, exe, title, idle, nowUtc, isFull);
+
+        // 3. Publish real perception state to authoritative RuntimeStore ONLY when meaningful state changes
+        var snap = _pulse.LastExternalSnapshot;
+        if (snap.Valid)
+        {
+            string focusState = idle >= (uint)Math.Max(1500, State.Config.FocusPauseMs)
+                ? "idle"
+                : (snap.SteadySeconds >= 20 ? "focused" : "transitioning");
+            double interruptionCost = focusState == "focused" ? 0.82 : (focusState == "transitioning" ? 0.45 : 0.18);
+            string pKey = $"{snap.AppName}|{focusState}";
+            if (pKey != _lastPublishedPerceptionKey)
+            {
+                _lastPublishedPerceptionKey = pKey;
+                var curPhase = _runtime.GetSnapshot().PhaseEnum;
+                bool canPulsePerceive = !_isGateExpanded && !_isStreaming && curPhase == HelixPhase.Idle;
+                _runtime.Update(
+                    source: "sense_pulse",
+                    phase: canPulsePerceive ? HelixPhase.Perceiving : null,
+                    phaseReason: $"感知到前台应用：{snap.AppName}",
+                    perception: new RuntimePerceptionState
+                    {
+                        Status = "active",
+                        ActiveApp = snap.AppName,
+                        FocusState = focusState,
+                        InterruptionCost = interruptionCost,
+                        Confidence = 1.0,
+                        LastEventUtc = snap.SampledAtUtc
+                    });
+                if (canPulsePerceive)
+                {
+                    // Return to calm Idle after emitting the real single perception pulse
+                    _runtime.TrySetPhase(HelixPhase.Idle, "sense_pulse", "感知事件记录完成");
+                }
+            }
+        }
 
         if (offer is not null && !_isGateExpanded && BubbleWindow is null)
         {
@@ -1055,6 +1418,7 @@ public sealed class HelixAppController : IDisposable
     {
         _pulseTimer.Stop();
         _activeChatCts?.Cancel();
+        _activeActionCts?.Cancel();
         _chatClient.Dispose();
     }
 }

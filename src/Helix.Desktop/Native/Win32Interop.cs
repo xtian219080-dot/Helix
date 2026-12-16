@@ -96,10 +96,12 @@ internal static class Win32Interop
     public const uint SWP_SHOWWINDOW = 0x0040;
 
     // GDI32
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
     [DllImport("gdi32.dll")] public static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
     [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr hObject);
 
     // DWM
+    public const int DWMWA_CLOAK = 13;
     public const int DWMWA_BORDER_COLOR = 34;
     public const int DWMWCP_DONOTROUND = 1;
     public const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
@@ -110,6 +112,33 @@ internal static class Win32Interop
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref uint pvAttribute, int cbAttribute);
     [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS pMarInset);
+
+    /// <summary>
+    /// Cloaks or uncloaks a window at the DWM compositor level (Windows 8/10/11).
+    /// While cloaked, WPF layout, WebView2 Chromium rendering, CSS and Canvas rAF execute normally
+    /// while zero pixels are shown on screen until deterministic firstPaintReady arrives.
+    /// Returns true if DWM accepted the attribute.
+    /// </summary>
+    public static bool SetDwmCloak(IntPtr hwnd, bool cloak)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        int val = cloak ? 1 : 0;
+        return DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref val, sizeof(int)) == 0;
+    }
+
+    public static void ApplyRectClipRegion(IntPtr hwnd, int x1, int y1, int x2, int y2)
+    {
+        if (hwnd == IntPtr.Zero || x2 <= x1 || y2 <= y1) return;
+        IntPtr rgn = CreateRectRgn(x1, y1, x2, y2);
+        if (rgn != IntPtr.Zero && SetWindowRgn(hwnd, rgn, true) == 0)
+            DeleteObject(rgn);
+    }
+
+    public static void ClearClipRegion(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        _ = SetWindowRgn(hwnd, IntPtr.Zero, true);
+    }
 
     /// <summary>
     /// Enables true per-pixel alpha transparency for a frameless HWND-hosted WebView2 window on Windows 10/11
@@ -265,6 +294,42 @@ internal static class Win32Interop
             return true;
         }, IntPtr.Zero);
         return focused;
+    }
+
+    public static (bool Found, uint Pid, IntPtr Hwnd, string WindowTitle, string ProcessPath) FindVisibleWindowByExeOrName(string exePathOrHint)
+    {
+        string targetFile = System.IO.Path.GetFileNameWithoutExtension(exePathOrHint);
+        bool found = false;
+        uint matchedPid = 0;
+        IntPtr matchedHwnd = IntPtr.Zero;
+        string matchedTitle = "";
+        string matchedPath = "";
+
+        EnumWindows((hWnd, _) =>
+        {
+            if (!IsWindowVisible(hWnd)) return true;
+            GetWindowThreadProcessId(hWnd, out uint pid);
+            string? path = GetProcessImagePath(pid);
+            string title = GetWindowTitle(hWnd);
+            bool pathExact = !string.IsNullOrEmpty(path) && path.Equals(exePathOrHint, StringComparison.OrdinalIgnoreCase);
+            bool nameMatch = !string.IsNullOrEmpty(targetFile) && !string.IsNullOrEmpty(path) &&
+                             System.IO.Path.GetFileNameWithoutExtension(path).Equals(targetFile, StringComparison.OrdinalIgnoreCase);
+            bool titleMatch = !string.IsNullOrEmpty(targetFile) && targetFile.Length >= 4 &&
+                              !string.IsNullOrEmpty(title) && title.IndexOf(targetFile, StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (pathExact || nameMatch || titleMatch)
+            {
+                found = true;
+                matchedPid = pid;
+                matchedHwnd = hWnd;
+                matchedTitle = title;
+                matchedPath = path ?? "";
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        return (found, matchedPid, matchedHwnd, matchedTitle, matchedPath);
     }
 
     public static void ApplyRoundedRegion(IntPtr hwnd, int pixelWidth, int pixelHeight, int cornerRadiusPx)
