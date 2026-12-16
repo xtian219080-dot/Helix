@@ -170,6 +170,10 @@
   let quotedText = "";
 
   let morphT = 0;
+  let hintUntil = 0;
+  const openCard = () => sendToHost({action:"showPulseCard"});
+  document.getElementById("pinPulse")?.addEventListener("click", openCard);
+  idleOverlay.addEventListener("contextmenu", e => { e.preventDefault(); openCard(); });
   let targetMorphT = 0;
   let animPanelH = 178;
   let targetPanelH = 178;
@@ -434,9 +438,76 @@
       `</div>`;
   }
 
+  // Keep unsent material in memory only, scoped to the current conversation.
+  const drafts = new Map();
+  function switchDraft(previous) {
+    if (hasReceivedHostState && (!Array.isArray(appState.sessions) || appState.sessions.some(s=>s.id===previous))) {
+      drafts.set(previous,{text:promptInput.value, attachments, quotedText, excludeSenseForTurn});
+    }
+    const next = drafts.get(appState.activeSessionId);
+    drafts.delete(appState.activeSessionId);
+    promptInput.value = next?.text || "";
+    attachments = next?.attachments || [];
+    quotedText = next?.quotedText || "";
+    excludeSenseForTurn = next?.excludeSenseForTurn || false;
+    closeInlineDrawer();
+    renderExtras();
+    promptInput.dispatchEvent(new Event("input"));
+  }
+
+  const guides = [
+    ["快速讲解","先用一句话说清核心概念，再用一个例子讲机制，最后问我一道理解题，等我回答。主题"],
+    ["考考我","围绕以下内容每次只出一道短答题，先不揭晓答案。等我回答后指出遗漏，再针对薄弱处追问。内容"],
+    ["检查复述","请逐点核对我的复述，分开列出正确、遗漏和需要修正的部分，最后给一个简短示范。不确定的地方请标明。我的复述"],
+    ["继续项目","根据以下进度，找出最小可验证的下一步，列出操作和验收方法。进度"]
+  ];
+  promptInput.placeholder = "我想……   / 快捷指令";
+  function showGuides() {
+    openInlineDrawer('<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
+      guides.map(([label],i)=>'<button class="pill-action" data-guide="'+i+'">'+label+'</button>').join("")+
+      '<button class="sw-x" data-close-drawer title="关闭">×</button></div>'+
+      '<span style="color:#b7cbe2;font-size:12px">选择后可编辑，按回车发送 · Ctrl + / 随时打开</span>');
+  }
+  inlineDrawer.addEventListener("click", e=>{
+    const button=e.target.closest("[data-guide]");
+    if (!button) return;
+    const text=promptInput.value;
+    promptInput.value=guides[Number(button.dataset.guide)][1]+"：\n"+(text==="/"?"":text);
+    closeInlineDrawer();
+    promptInput.dispatchEvent(new Event("input"));
+    promptInput.focus();
+  });
+
+  let returnId, returnDraft="";
+  function checkReturn(value) {
+    if (/来自\s*Helix\s*的上下文接力/i.test(value)) {
+      showToast("这是发出的接力提示词，请换成对方的回复");
+      return false;
+    }
+    return !!value.trim();
+  }
+  async function previewReturn(id) {
+    let value="";
+    try { value=await navigator.clipboard.readText(); } catch {}
+    if (appState.pendingHandoffReturn?.id!==id || mode==="idle") return;
+    handoffManualInputOpen=true;
+    if (value && checkReturn(value) && !returnDraft) returnDraft=value;
+    else if (!value) showToast("请在结论框按 Ctrl + V 粘贴回复");
+    else if (returnDraft) showToast("保留了已有草稿，可选中后粘贴替换");
+    renderHandoffReturnBar();
+    updateTargetHeight();
+  }
+
   function renderHandoffReturnBar() {
     if (!handoffReturnBar) return;
     const pending = appState.pendingHandoffReturn;
+    if (returnId!==pending?.id) {
+      returnId=pending?.id;
+      returnDraft="";
+      handoffManualInputOpen=false;
+    }
+    const oldInput=document.getElementById("hrbManualInput");
+    const editing=oldInput && document.activeElement===oldInput;
     if (mode === "idle" || !pending || pending.status !== "dispatched") {
       handoffReturnBar.classList.remove("visible");
       handoffReturnBar.innerHTML = "";
@@ -450,16 +521,16 @@
 
     handoffReturnBar.innerHTML =
       `<div class="hrb-top">` +
-        `<span class="hrb-title" title="${HelixMarkdown.escapeHtml(pending.intentSummary || "")}">↩ 刚转交「${HelixMarkdown.escapeHtml(pending.resourceTitle)}」${mins} · ${HelixMarkdown.escapeHtml(matterPart)}？</span>` +
+        `<span class="hrb-title" title="${HelixMarkdown.escapeHtml(pending.intentSummary || "")}">↩ 刚转交「${HelixMarkdown.escapeHtml((pending.resourceTitle||"").replace(/\.exe$/i,""))}」${mins} · ${HelixMarkdown.escapeHtml(matterPart)}？</span>` +
         `<div class="hrb-acts">` +
-          `<button class="hrb-btn primary" data-hrb-clip="${HelixMarkdown.escapeHtml(pending.id)}" title="读取你刚复制或选中的结论直接归档">剪贴板/选文归档</button>` +
+          `<button class="hrb-btn primary" data-hrb-clip="${HelixMarkdown.escapeHtml(pending.id)}" title="读取剪贴板，检查后再保存">预览剪贴板</button>` +
           `<button class="hrb-btn" data-hrb-manual="1">记一句</button>` +
           `<button class="sw-x" data-hrb-dismiss="${HelixMarkdown.escapeHtml(pending.id)}" title="本次暂不记录">✕</button>` +
         `</div>` +
       `</div>` +
       (handoffManualInputOpen
         ? `<div class="hrb-input-row">` +
-            `<input id="hrbManualInput" class="hrb-input" placeholder="输入刚才在 ${HelixMarkdown.escapeHtml(pending.resourceTitle)} 讨论的核心结论后回车…" />` +
+            `<textarea rows="1" style="resize:none" id="hrbManualInput" class="hrb-input" placeholder="输入刚才在 ${HelixMarkdown.escapeHtml((pending.resourceTitle||"").replace(/\.exe$/i,""))} 讨论的结论…" ></textarea>` +
             `<button class="hrb-btn primary" data-hrb-save="${HelixMarkdown.escapeHtml(pending.id)}">沉淀并看下一步</button>` +
           `</div>`
         : "");
@@ -467,13 +538,16 @@
     if (handoffManualInputOpen) {
       const inp = document.getElementById("hrbManualInput");
       if (inp) {
-        inp.focus();
+        inp.value=returnDraft;
+        inp.addEventListener("input",()=>{returnDraft=inp.value;});
+        if (!oldInput || editing) inp.focus();
+        if (editing) inp.setSelectionRange(oldInput.selectionStart,oldInput.selectionEnd);
         inp.addEventListener("keydown", (ev) => {
-          if (ev.isComposing) return;
+          if (ev.isComposing || ev.shiftKey || ev.keyCode===229) return;
           if (ev.key === "Enter") {
             ev.preventDefault();
             const val = inp.value.trim();
-            if (val) {
+            if (checkReturn(val)) {
               handoffManualInputOpen = false;
               sendToHost({ action: "distillHandoff", id: pending.id, source: "manual", text: val });
             }
@@ -502,7 +576,7 @@
       if (plusOpen) h += plusUrlRow.classList.contains("open") ? 180 : 142;
       if (drawerOpen) h += drawerH;
       if (inspectorOpen || sessionDrawerOpen) h += 250;
-      const lines = Math.min(3, Math.max(1, promptInput.value.split("\n").length));
+      const lines = Math.min(4, Math.max(1, Math.ceil((parseFloat(promptInput.style.height)||20)/20)));
       h += (lines - 1) * 20;
       return Math.min(maxStageH, h);
     }
@@ -580,7 +654,9 @@
       inline: false,
       showHeader: true,
       onToggleCheck: (itemId) => {
-        sendToHost({ action: "toggleChecklistItem", itemId });
+        const block = appState.activeFocusSurface?.blocks?.find(b=>b.items?.some(i=>i.id===itemId));
+        const item = block?.items?.find(i=>i.id===itemId);
+        if (item) sendToHost({ action:"toggleChecklistItem", blockId:block.id, itemId, done:!item.done });
       },
       onAction: handleBlockAction,
       onSteer: handleSteerChip,
@@ -638,7 +714,10 @@
     }
     renderHandoffReturnBar();
     renderSenseWhisper();
-    if (prefill) promptInput.value = prefill;
+    if (prefill) {
+      promptInput.value = [promptInput.value,prefill].filter(Boolean).join("\n");
+      promptInput.dispatchEvent(new Event("input"));
+    }
     updateTargetHeight();
     if (!isNative && runtimeState.phase === "idle") {
       applyAuthoritativeRuntime({ ...runtimeState, phase: "awake", revision: runtimeState.revision + 1, updatedAtUtc: new Date().toISOString(), source: "demo_wake" });
@@ -1049,6 +1128,7 @@
   idleOverlay.addEventListener("mouseenter", () => (idleHover = 1));
   idleOverlay.addEventListener("mouseleave", () => (idleHover = 0));
   idleOverlay.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
     dnaDragged = false;
     dragStart = { x: e.screenX, y: e.screenY, moved: false };
   });
@@ -1063,12 +1143,14 @@
   });
   window.addEventListener("mouseup", () => {
     if (dragStart && !dragStart.moved && mode === "idle") {
-      requestWake("input");
+      if (performance.now() < hintUntil) { hintUntil=0; openCard(); }
+      else requestWake("input");
     }
     dragStart = null;
   });
 
   dnaAnchor.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
     dnaDragged = false;
     dragStart = { x: e.screenX, y: e.screenY, moved: false };
   });
@@ -1180,13 +1262,22 @@
 
   promptInput.addEventListener("input", () => {
     isTypingGlow = 1.0;
+    if (promptInput.value==="/") showGuides();
+    else if (inlineDrawer.querySelector("[data-guide]")) closeInlineDrawer();
     promptInput.style.height = "auto";
     promptInput.style.height = Math.min(80, promptInput.scrollHeight) + "px";
     if (mode === "input") updateTargetHeight();
   });
 
   promptInput.addEventListener("keydown", (e) => {
-    if (e.isComposing) return;
+    if (e.isComposing || e.keyCode===229) return;
+    if (e.ctrlKey && e.key==="/") { e.preventDefault(); showGuides(); return; }
+    if (e.key==="Escape" && inlineDrawer.classList.contains("open")) {
+      e.preventDefault(); closeInlineDrawer(); return;
+    }
+    if (e.key==="Enter" && !e.shiftKey && appState.isStreaming) {
+      e.preventDefault(); showToast("草稿已保留，等待回复结束或点击停止"); return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submitCurrentInput(false);
@@ -1257,8 +1348,7 @@
     handoffReturnBar.addEventListener("click", (e) => {
       const clipBtn = e.target.closest("[data-hrb-clip]");
       if (clipBtn) {
-        handoffManualInputOpen = false;
-        sendToHost({ action: "distillHandoff", id: clipBtn.dataset.hrbClip, source: "clipboard_or_selection" });
+        previewReturn(clipBtn.dataset.hrbClip);
         return;
       }
       if (e.target.closest("[data-hrb-manual]")) {
@@ -1270,7 +1360,7 @@
       const saveBtn = e.target.closest("[data-hrb-save]");
       if (saveBtn) {
         const val = document.getElementById("hrbManualInput")?.value?.trim() || "";
-        if (!val) return;
+        if (!checkReturn(val)) return;
         handoffManualInputOpen = false;
         sendToHost({ action: "distillHandoff", id: saveBtn.dataset.hrbSave, source: "manual", text: val });
         return;
@@ -1359,6 +1449,10 @@
         appState = { ...appState, ...msg.payload };
         if (prevSessionId && appState.activeSessionId && prevSessionId !== appState.activeSessionId) {
           seenMsgIds.clear();
+          switchDraft(prevSessionId);
+        }
+        if (Array.isArray(msg.payload?.sessions)) {
+          for (const key of drafts.keys()) if (!appState.sessions.some(s=>s.id===key)) drafts.delete(key);
         }
         applyAppearance();
         updateSendButtonIcon();
@@ -1449,6 +1543,11 @@
         showToast(msg.text || "");
         break;
 
+      case "pulseOpening":
+        hintUntil=performance.now()+15000;
+        idleOverlay.title=msg.text+" · 点击打开浮卡";
+        setTimeout(()=>{if(performance.now()>=hintUntil) idleOverlay.title="点击输入 · 右键打开浮卡";},15100);
+        break;
       case "dnaHint":
         sendPulse = Math.max(sendPulse, msg.level === 1 ? 0.65 : 0.9);
         if (msg.level >= 2 && msg.text) showToast(msg.text);
@@ -1780,7 +1879,10 @@
       const a = phase + u * turns;
       const tip = Math.sin(u * Math.PI);
       const env = 0.72 + 0.28 * Math.pow(tip, 0.35);
-      const x = Math.sin(a) * amp * env;
+      const left = hintUntil-performance.now();
+      const opening = mode==="idle" && left>0 ? Math.min(1,left/600,(15000-left)/600) : 0;
+      const part = Math.max(0,(u-0.70)/0.30)*opening;
+      const x = Math.sin(a)*amp*env*(1-part)+part*amp*(0.92+0.18*Math.sin(performance.now()/560));
       const z = Math.cos(a);
       ptsA.push({ x: x + jitter, y, z, u });
       ptsB.push({ x: -x - jitter, y, z: -z, u });
@@ -1793,7 +1895,7 @@
       const p1 = ptsA[sampleIdx];
       const p2 = ptsB[sampleIdx];
       const isActive = Boolean(visualTarget.activeRungs && visualTarget.activeRungs[rIdx]);
-      const isBroken = visualTarget.rungBroken && rIdx >= 3;
+      const isBroken = (visualTarget.rungBroken && rIdx >= 3) || (mode==="idle" && performance.now()<hintUntil && rIdx===4);
       const baseAlpha = isActive ? (0.45 + Math.abs(p1.z) * 0.40) : (0.10 + Math.abs(p1.z) * 0.12);
       const rungAlpha = baseAlpha * visAnim.brightness * alphaScale;
 

@@ -57,6 +57,10 @@ public sealed class HelixConfig
     public int ContextBudgetTokens { get; set; } = 3200;
 
     // 感知 Perception (Pulse / Deep Sense)
+    public bool WatchCourses { get; set; }
+    public bool WatchMedia { get; set; }
+    public bool WatchCopies { get; set; }
+    public bool WatchSwitches { get; set; }
     public bool PulseEnabled { get; set; } = false;
     public bool WindowTitleEnabled { get; set; } = false;
     public bool DeepSenseUiaEnabled { get; set; } = true; // Tier 1: on-wake UIA URL/selection/excerpt

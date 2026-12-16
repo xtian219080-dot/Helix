@@ -33,7 +33,7 @@ namespace Helix.Desktop.Services;
 /// Prime L0-L5 Adaptive Engine, RepetitionDetector, Unified Authoritative RuntimeStore, Credential Vault, v0.14.1 migration)
 /// and the three Helix UI surfaces: Gate (DNA + Input + Focus Surface + Chat), Settings Center, and Proactive Hook Bubble.
 /// </summary>
-public sealed class HelixAppController : IDisposable
+public sealed partial class HelixAppController : IDisposable
 {
     private readonly HelixStore _store;
     private readonly PulseEngine _pulse = new();
@@ -81,6 +81,7 @@ public sealed class HelixAppController : IDisposable
         _runtime.Changed += OnRuntimeStateChanged;
 
         State = InitializeOrMigrateState(localAppData);
+        State.Version = "0.20.0-preview";
         MatterContextAssembler.EnsureDefaultMatters(State);
         SessionManager.EnsureSessionsInitialized(State);
         ResourceDispatchEngine.EnrichKnownResourceProfiles(State);
@@ -115,6 +116,7 @@ public sealed class HelixAppController : IDisposable
         _pulseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
         _pulseTimer.Tick += (_, _) => OnPulseTick();
         _pulseTimer.Start();
+        ConfigureSensors();
     }
 
     private void InitializeAuthoritativeRuntimeState()
@@ -440,6 +442,7 @@ public sealed class HelixAppController : IDisposable
     public void BroadcastState()
     {
         var msg = new { type = "state", payload = BuildFullUiPayload() };
+        RefreshPulseCard();
         GateWindow?.PostToWeb(msg);
         SettingsWindow?.PostToWeb(msg);
     }
@@ -783,6 +786,7 @@ public sealed class HelixAppController : IDisposable
                 await HandleExecuteHandoffAsync(root);
                 break;
 
+            case "showPulseCard": ShowPulseCard(); break;
             case "distillHandoff":
                 await HandleDistillHandoffAsync(root);
                 break;
@@ -812,7 +816,7 @@ public sealed class HelixAppController : IDisposable
                         .FirstOrDefault(it => it.Id == itemId);
                     if (item is not null)
                     {
-                        item.Done = done;
+                        item.Done = root.TryGetProperty("done", out _) ? done : !item.Done;
                         State.ActiveFocusSurface.UpdatedAtUtc = DateTimeOffset.UtcNow;
                         SaveState();
                         BroadcastState();
@@ -2276,6 +2280,7 @@ public sealed class HelixAppController : IDisposable
         if (State.Config.FullscreenHide && !_isGateExpanded)
             GateWindow?.SetFullscreenHidden(isFull);
 
+        ObservePulse(fg, isFull);
         if (!State.Config.PulseEnabled || isFull) return;
 
         string? exe = Win32Interop.GetProcessImagePath(pid);
@@ -2429,6 +2434,7 @@ public sealed class HelixAppController : IDisposable
     public void Dispose()
     {
         _pulseTimer.Stop();
+        StopPreview();
         _activeChatCts?.Cancel();
         _activeActionCts?.Cancel();
         _chatClient.Dispose();
