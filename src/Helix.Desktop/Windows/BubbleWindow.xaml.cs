@@ -124,15 +124,17 @@ public partial class BubbleWindow : Window
     {
         _pendingDecision = decision;
 
-        // Pick comfortable non-clipping height for card type BEFORE showing
-        double targetH = decision.Card?.CardType switch
-        {
-            "quick_choice" => 350,
-            "comparison" => 340,
-            "resource_bundle" => 295,
-            "repetition_offer" => 250,
-            _ => 220
-        };
+        // Pick comfortable non-clipping height for card or unified 7-block Surface BEFORE showing
+        double targetH = decision.Surface is not null
+            ? 392
+            : decision.Card?.CardType switch
+            {
+                "quick_choice" => 350,
+                "comparison" => 340,
+                "resource_bundle" => 295,
+                "repetition_offer" => 250,
+                _ => 220
+            };
         if (Math.Abs(Height - targetH) > 2)
             Height = targetH;
 

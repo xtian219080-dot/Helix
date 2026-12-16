@@ -7,6 +7,7 @@
   <link rel="icon" href="data:," />
   <style>html,body{background:transparent!important;}</style>
   <link rel="stylesheet" href="common.css" />
+  <link rel="stylesheet" href="helix-blocks.css" />
   <link rel="stylesheet" href="gate.css" />
 </head>
 <body>
@@ -35,6 +36,10 @@
           <button id="btnRenameSession" class="mini-icon-btn rename-btn" title="修改当前对话标题">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
           </button>
+          <button id="btnToggleFocusView" class="focus-toggle-btn" title="在聚焦卡片与完整对话之间一键切换">
+            <span class="ft-dot"></span>
+            <span id="focusToggleLabel">聚焦卡片</span>
+          </button>
         </div>
 
         <div class="chat-corner-tools">
@@ -59,6 +64,9 @@
 
       <!-- Read-only Helix State / Context / Legend Inspector Popover -->
       <div id="stateInspector" class="state-inspector" role="region" aria-label="Helix 状态与上下文详情"></div>
+
+      <!-- Adaptive Focus Surface (TodoList / Resources / Compare / Choice — hides long chat stream!) -->
+      <div id="focusSurface" class="focus-surface" role="region" aria-label="Helix 聚焦卡片"></div>
 
       <!-- Unified WeChat-style Adaptive Chat Stream (strictly scoped to active session!) -->
       <div id="chatStream" class="chat-stream"></div>
@@ -152,6 +160,7 @@
 
   <script src="markdown.js"></script>
   <script src="helix-visual.js"></script>
+  <script src="helix-blocks.js"></script>
   <script src="gate.js"></script>
 </body>
 </html>

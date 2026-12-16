@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 using Helix.Core.Actions;
+using Helix.Core.Blocks;
 using Helix.Core.Context;
 using Helix.Core.Sense;
 using Helix.Core.State;
@@ -682,6 +683,109 @@ Console.WriteLine("\n=== 12. v0.18 Resource Coordinator Dispatch, Universal Hand
     var ctxSynced = MatterContextAssembler.AssembleContext(state, "下一步怎么做", null, DateTimeOffset.Now, forcedMatter: matter);
     Assert(ctxSynced.SystemPrompt.Contains("脊髓半切致同侧损伤平面以下硬瘫"),
         "Subsequent context assembly inherits distilled takeaway from external Gemini session");
+}
+
+// 13. v0.19 Real LLM Hands, 7-Block Adaptive Surfaces, Forgotten Resource Discovery, Cognitive Hooks & UX Polish
+Console.WriteLine("\n[13] v0.19 Controlled LLM Hands, 7-Block Engine, Forgotten Docs & Cognitive Hooks");
+{
+    // 13a. Conversational Open Extraction (fixes "对，你应该打开gemini" bug!)
+    Assert(IntentRouter.TryExtractOpenQuery("对，你应该打开gemini", out var q1) && q1 == "gemini",
+        "Conversational '对，你应该打开gemini' extracts 'gemini' for real direct launch");
+    Assert(IntentRouter.TryExtractOpenQuery("帮我打开一下 NotebookLM 吧", out var q2) && q2 == "NotebookLM",
+        "Conversational '帮我打开一下 NotebookLM 吧' extracts 'NotebookLM'");
+    Assert(!IntentRouter.TryExtractOpenQuery("打开 Gemini 之后怎么用？", out _),
+        "Question about how to use Gemini after opening is NOT misrouted as a direct open");
+    Assert(!IntentRouter.TryExtractOpenQuery("不要打开 gemini", out _),
+        "Negated open command ('不要打开 gemini') is safely ignored");
+
+    // 13b. Greeting-safe auto-titling in SessionManager
+    var sState = new HelixState();
+    var sess = SessionManager.CreateSession(sState);
+    SessionManager.TouchSessionOnTurn(sState, sess, "你好", "你好！有什么我可以帮你的？");
+    Assert(sess.Title == "新对话",
+        "Greeting-only turn ('你好') does NOT freeze session title");
+    SessionManager.TouchSessionOnTurn(sState, sess, "我在写细胞生物学作业，线粒体半自主性怎么理解", "好的，我们来拆解线粒体半自主性。");
+    Assert(sess.Title.Contains("细胞生物学"),
+        "Subsequent real topic turn auto-titles session cleanly");
+
+    // 13c. Neutral Matter resolution (never hijacks Cell Biology chats with default 'Helix 下一代开发'!)
+    var mState = new HelixState();
+    MatterContextAssembler.EnsureDefaultMatters(mState);
+    mState.ActiveMatterId = null;
+    var bioMatter = MatterContextAssembler.ResolveMatter(mState, "我在写细胞生物学作业", null, DateTimeOffset.UtcNow);
+    Assert(bioMatter is null,
+        "Unrelated Cell Biology chat resolves ActiveMatter=null instead of hijacking with 'Helix 下一代开发'");
+    var helixMatter = MatterContextAssembler.ResolveMatter(mState, "我要开发下一代了", null, DateTimeOffset.UtcNow);
+    Assert(helixMatter is not null && helixMatter.Id == "matter-helix-next",
+        "Explicit Helix next-gen intent still accurately resolves 'Helix 下一代开发'");
+
+    // 13d. Controlled LLM Tools JSON + SSE tool_calls chunk accumulation
+    string reqJson = NexusChatClient.BuildChatRequestJson(
+        "gpt-4o-mini",
+        "你是 Helix",
+        [],
+        "打开 gemini",
+        null,
+        stream: true,
+        enableTools: true);
+    Assert(reqJson.Contains("\"open_resource\"") &&
+           reqJson.Contains("\"handoff_to_resource\"") &&
+           reqJson.Contains("\"search_local_resources\"") &&
+           reqJson.Contains("\"show_focus_surface\""),
+        "BuildChatRequestJson emits all 4 whitelisted controlled tools (zero arbitrary shell tool)");
+
+    var sseMap = new Dictionary<int, (string Id, string Name, StringBuilder Args)>();
+    NexusChatClient.AccumulateSseToolCalls("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"open_resource\",\"arguments\":\"{\\\"tar\"}}]}}]}", sseMap);
+    NexusChatClient.AccumulateSseToolCalls("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"get\\\":\\\"gemini\\\"}\"}}]}}]}", sseMap);
+    Assert(sseMap.TryGetValue(0, out var tc0) && tc0.Name == "open_resource" && tc0.Args.ToString() == "{\"target\":\"gemini\"}",
+        "AccumulateSseToolCalls accurately reassembles chunked streaming tool_calls");
+
+    // 13e. 7-Block AdaptiveBlockParser: strips fenced actions/surfaces and sanitizes unsafe URLs
+    string llmReply =
+        "已为你准备好今晚的细胞生物学清单。\n" +
+        "```helix-action\n{\"name\":\"open_resource\",\"arguments\":{\"target\":\"gemini\"}}\n```\n" +
+        "```helix-surface\n" +
+        "{\"title\":\"细胞生物学复习卡\",\"mode\":\"focus\",\"blocks\":[" +
+        "{\"kind\":\"checklist\",\"heading\":\"推进步骤\",\"items\":[{\"id\":\"t1\",\"text\":\"看线粒体图谱\",\"action\":{\"label\":\"打开\",\"type\":\"open_url\",\"target\":\"javascript:alert(1)\"}}]}," +
+        "{\"kind\":\"compare\",\"heading\":\"对比\",\"columns\":[{\"title\":\"线粒体\",\"points\":[\"双层膜\"]},{\"title\":\"溶酶体\",\"points\":[\"单层膜\"]}]}" +
+        "]}\n```";
+    var parsed = AdaptiveBlockParser.ParseAssistantText(llmReply, null);
+    Assert(!parsed.CleanText.Contains("helix-action") && !parsed.CleanText.Contains("helix-surface"),
+        "AdaptiveBlockParser cleanly strips raw fenced tool/surface JSON from visible markdown");
+    Assert(parsed.ToolCalls.Count == 1 && parsed.ToolCalls[0].Name == "open_resource",
+        "AdaptiveBlockParser extracts fenced helix-action tool call");
+    Assert(parsed.Surface is not null && parsed.Surface.Blocks.Count == 2 && parsed.Surface.Mode == "focus",
+        "AdaptiveBlockParser extracts multi-block Focus Surface (checklist + compare)");
+    Assert(parsed.Surface!.Blocks[0].Items[0].Action is null,
+        "AdaptiveBlockParser strictly rejects unsafe javascript: URL action");
+
+    // 13f. Zero-config whole-PC forgotten document search
+    var nowUtc = DateTimeOffset.UtcNow;
+    var scanRes = new List<LinkResource>
+    {
+        new() { Title = "细胞生物学_第5章_线粒体笔记.pdf", Path = @"C:\Users\Me\Documents\细胞生物学_第5章_线粒体笔记.pdf", Kind = "file", SourceOrigin = "local_doc", LastModifiedUtc = nowUtc.AddDays(-14) },
+        new() { Title = "今日速记.md", Path = @"C:\Users\Me\Desktop\今日速记.md", Kind = "file", SourceOrigin = "local_doc", LastModifiedUtc = nowUtc.AddDays(-1) }
+    };
+    var foundDocs = LinkCatalogService.SearchLocalAndForgotten(scanRes, "线粒体", nowUtc, 5);
+    Assert(foundDocs.Count == 1 && foundDocs[0].IsForgotten && foundDocs[0].DaysUntouched >= 14,
+        "SearchLocalAndForgotten finds matching local PDF and flags >=7 days untouched as IsForgotten");
+
+    // 13g. Cognitive Hook Engine + Bidirectional Steering feedback
+    var hookState = new HelixState();
+    hookState.Resources.AddRange(scanRes);
+    var hCuriosity = CognitiveHookEngine.BuildCognitiveHookDecision(hookState, "curiosity_hook", nowUtc, isPreview: true);
+    var hForgotten = CognitiveHookEngine.BuildCognitiveHookDecision(hookState, "forgotten_resource_hook", nowUtc, isPreview: true);
+    var hPlan = CognitiveHookEngine.BuildCognitiveHookDecision(hookState, "study_plan_hook", nowUtc, isPreview: true);
+    Assert(hCuriosity.Surface is not null && hCuriosity.Surface.Blocks.Any(b => b.Kind == "choice") && hCuriosity.Surface.SteeringChips.Count >= 2,
+        "Curiosity cognitive hook emits unified AdaptiveSurface with choice block and bidirectional steering chips");
+    Assert(hForgotten.Surface is not null && hForgotten.Surface.Blocks.Any(b => b.Kind == "resources" && b.Resources.Any(r => r.IsForgotten)),
+        "Forgotten-resource hook surfaces real local PDFs untouched >=7 days");
+    Assert(hPlan.Surface is not null && hPlan.Surface.Blocks.Any(b => b.Kind == "checklist" && b.Items.Count == 3),
+        "Study-plan hook emits 3-step low-friction checklist Focus Surface");
+
+    CognitiveHookEngine.RecordSteeringFeedback(hookState.Adaptation, "simpler");
+    Assert(hookState.Adaptation.SteeringCounts.TryGetValue("simpler", out int sc) && sc == 1 && hookState.Adaptation.PreferredOutputStyle == "concise",
+        "RecordSteeringFeedback persists bidirectional human steering preference into UserAdaptationProfile");
 }
 
 Console.WriteLine($"\n=== Results: {passed} passed, {failed} failed ===");

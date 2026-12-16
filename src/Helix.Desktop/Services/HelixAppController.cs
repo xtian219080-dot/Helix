@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Helix.Core;
 using Helix.Core.Actions;
+using Helix.Core.Blocks;
 using Helix.Core.Context;
 using Helix.Core.Dispatch;
 using Helix.Core.Link;
@@ -28,9 +29,9 @@ namespace Helix.Desktop.Services;
 
 /// <summary>
 /// Central coordinator bridging Helix.Core with native Windows capabilities (Sense/Pulse, Link, Reach,
-/// Matter Context, Resource Dispatch &amp; Handoff, Controlled Action Executor, Prime L0-L5 Adaptive Engine,
-/// RepetitionDetector, Unified Authoritative RuntimeStore, Credential Vault, v0.14.1 migration) and the three Helix UI surfaces:
-/// Gate (DNA + Input + Chat), Settings Center, and Proactive Inquiry Bubble.
+/// Matter Context, Resource Dispatch &amp; Handoff, Unified Adaptive Blocks &amp; Controlled LLM Tool Execution,
+/// Prime L0-L5 Adaptive Engine, RepetitionDetector, Unified Authoritative RuntimeStore, Credential Vault, v0.14.1 migration)
+/// and the three Helix UI surfaces: Gate (DNA + Input + Focus Surface + Chat), Settings Center, and Proactive Hook Bubble.
 /// </summary>
 public sealed class HelixAppController : IDisposable
 {
@@ -48,6 +49,7 @@ public sealed class HelixAppController : IDisposable
     private CancellationTokenSource? _activeActionCts;
     private ActionRun? _lastActionRun;
     private ResourceDispatchPlan? _lastDispatchPlan;
+    private PrimeDecision? _lastBubbleDecision;
     private DateTimeOffset _lastAiProactiveCheck = DateTimeOffset.MinValue;
     private string _apiKey = "";
     private bool _isStreaming;
@@ -87,11 +89,18 @@ public sealed class HelixAppController : IDisposable
 
         InitializeAuthoritativeRuntimeState();
 
-        if (State.Config.AutoDiscoverAppsOnStart && State.Resources.Count < 15)
+        if (State.Config.AutoDiscoverAppsOnStart || State.Config.AutoIndexLocalDocs)
         {
+            var customFolders = State.Config.CustomScanFolders.ToList();
+            bool scanApps = State.Config.AutoDiscoverAppsOnStart && State.Resources.Count < 15;
+            bool scanDocs = State.Config.AutoIndexLocalDocs;
             _ = Task.Run(() =>
             {
-                var found = WindowsAppDiscovery.DiscoverAll();
+                var found = new List<LinkResource>();
+                if (scanApps) found.AddRange(WindowsAppDiscovery.DiscoverAll());
+                if (scanDocs) found.AddRange(WindowsLocalResourceScanner.ScanAll(customFolders));
+                if (found.Count == 0) return;
+
                 Application.Current?.Dispatcher.Invoke(() =>
                 {
                     if (LinkCatalogService.MergeDiscoveredResources(State, found))
@@ -110,10 +119,10 @@ public sealed class HelixAppController : IDisposable
 
     private void InitializeAuthoritativeRuntimeState()
     {
-        var activeMatter = State.Matters.FirstOrDefault(m => m.Id == State.ActiveMatterId)
-            ?? State.Matters.FirstOrDefault(m => m.Status == "active");
-        if (activeMatter is not null && string.IsNullOrWhiteSpace(State.ActiveMatterId))
-            State.ActiveMatterId = activeMatter.Id;
+        // Only restore an explicitly pinned Matter — NEVER force starter dev Matter onto unrelated chats
+        var activeMatter = !string.IsNullOrWhiteSpace(State.ActiveMatterId)
+            ? State.Matters.FirstOrDefault(m => m.Id == State.ActiveMatterId)
+            : null;
 
         var lastCtx = State.RecentContextSnapshots.LastOrDefault();
         bool hasApi = !string.IsNullOrWhiteSpace(State.Config.Endpoint) && !string.IsNullOrWhiteSpace(State.Config.Model);
@@ -347,7 +356,8 @@ public sealed class HelixAppController : IDisposable
             return;
         }
 
-        // L3: Adaptive Proactive Inquiry / Dynamic Card Bubble
+        // L3: Adaptive Proactive Inquiry / Dynamic Card / Cognitive Hook Bubble
+        _lastBubbleDecision = decision;
         Application.Current.Dispatcher.Invoke(() =>
         {
             if (_isGateExpanded && !decision.IsPreview) return;
@@ -406,6 +416,7 @@ public sealed class HelixAppController : IDisposable
             sceneRules = State.SceneRules,
             matters = State.Matters,
             activeMatterId = State.ActiveMatterId,
+            activeFocusSurface = State.ActiveFocusSurface,
             recentContextSnapshots = State.RecentContextSnapshots.TakeLastCompat(8).ToList(),
             recentActionRuns = State.RecentActionRuns.TakeLastCompat(8).ToList(),
             handoffRecords = State.HandoffRecords.TakeLastCompat(12).ToList(),
@@ -672,11 +683,14 @@ public sealed class HelixAppController : IDisposable
             case "newSession":
             {
                 string? title = root.TryGetProperty("title", out var tEl) ? tEl.GetString() : null;
-                string? matterId = root.TryGetProperty("matterId", out var mEl) ? mEl.GetString() : State.ActiveMatterId;
+                string? matterId = root.TryGetProperty("matterId", out var mEl) ? mEl.GetString() : null;
+                State.ActiveMatterId = matterId;
+                State.ActiveFocusSurface = null;
                 SessionManager.CreateSession(State, title, matterId, customized: !string.IsNullOrWhiteSpace(title));
+                _runtime.Update(source: "new_session", activeMatter: null);
                 SaveState();
                 BroadcastState();
-                GateWindow?.PostToWeb(new { type = "toast", text = "已开启新对话，旧对话已归档保留" });
+                GateWindow?.PostToWeb(new { type = "toast", text = "已开启干净新对话，旧对话已归档保留" });
                 break;
             }
 
@@ -692,6 +706,11 @@ public sealed class HelixAppController : IDisposable
                         _runtime.Update(
                             source: "session_switch",
                             activeMatter: new ActiveMatterRef { Id = mat.Id, Title = mat.Title, Status = mat.Status, Goal = mat.Goal, UpdatedAtUtc = mat.UpdatedAtUtc });
+                    }
+                    else
+                    {
+                        State.ActiveMatterId = null;
+                        _runtime.Update(source: "session_switch", activeMatter: null);
                     }
                     SaveState();
                     BroadcastState();
@@ -777,6 +796,107 @@ public sealed class HelixAppController : IDisposable
                     SaveState();
                     BroadcastState();
                 }
+                break;
+            }
+
+            case "toggleChecklistItem":
+            {
+                string blockId = root.TryGetProperty("blockId", out var bEl) ? bEl.GetString() ?? "" : "";
+                string itemId = root.TryGetProperty("itemId", out var iEl) ? iEl.GetString() ?? "" : "";
+                bool done = root.TryGetProperty("done", out var dEl) && dEl.GetBoolean();
+                if (State.ActiveFocusSurface is not null)
+                {
+                    var item = State.ActiveFocusSurface.Blocks
+                        .Where(b => string.IsNullOrEmpty(blockId) || b.Id == blockId)
+                        .SelectMany(b => b.Items)
+                        .FirstOrDefault(it => it.Id == itemId);
+                    if (item is not null)
+                    {
+                        item.Done = done;
+                        State.ActiveFocusSurface.UpdatedAtUtc = DateTimeOffset.UtcNow;
+                        SaveState();
+                        BroadcastState();
+                    }
+                }
+                break;
+            }
+
+            case "closeFocusSurface":
+                State.ActiveFocusSurface = null;
+                SaveState();
+                BroadcastState();
+                break;
+
+            case "promoteSurface":
+            {
+                AdaptiveSurface? surf = null;
+                if (root.TryGetProperty("surface", out var sEl) && sEl.ValueKind == JsonValueKind.Object)
+                    surf = AdaptiveBlockParser.TryParseSurfaceJson(sEl.GetRawText());
+                surf ??= _lastBubbleDecision?.Surface;
+                if (surf is not null)
+                {
+                    surf.Mode = "focus";
+                    if (surf.SteeringChips.Count == 0)
+                        surf.SteeringChips = AdaptiveBlockParser.BuildDefaultSteeringChips(surf.Title);
+                    State.ActiveFocusSurface = surf;
+                    HideBubble();
+                    SaveState();
+                    BroadcastState();
+                    GateWindow?.WakeAndOpenChat();
+                    GateWindow?.PostToWeb(new { type = "focusSurfaceUpdated", surface = surf, autoFocus = true });
+                }
+                break;
+            }
+
+            case "executeBlockAction":
+                await HandleExecuteBlockActionAsync(root);
+                break;
+
+            case "steerGuidance":
+            {
+                string dir = root.TryGetProperty("direction", out var dirEl) ? dirEl.GetString() ?? "" : "";
+                string prompt = root.TryGetProperty("prompt", out var pEl) ? pEl.GetString()?.Trim() ?? "" : "";
+                CognitiveHookEngine.RecordSteeringFeedback(State.Adaptation, dir);
+                SaveState();
+                if (!string.IsNullOrWhiteSpace(prompt))
+                {
+                    HideBubble();
+                    GateWindow?.WakeAndOpenChat();
+                    await RunNexusTurnAsync(prompt, null, []);
+                }
+                break;
+            }
+
+            case "previewCognitiveHook":
+            {
+                string hookKind = root.TryGetProperty("hookKind", out var hk) ? hk.GetString() ?? "curiosity_hook" : "curiosity_hook";
+                ShowDecision(CognitiveHookEngine.BuildCognitiveHookDecision(State, hookKind, DateTimeOffset.UtcNow, isPreview: true));
+                break;
+            }
+
+            case "scanLocalDocs":
+                await HandleScanAppsAsync(includeDocs: true);
+                break;
+
+            case "addScanFolder":
+            {
+                string folder = root.TryGetProperty("folder", out var fEl) ? fEl.GetString()?.Trim() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder) &&
+                    !State.Config.CustomScanFolders.Any(x => x.Equals(folder, StringComparison.OrdinalIgnoreCase)))
+                {
+                    State.Config.CustomScanFolders.Add(folder);
+                    SaveState();
+                    await HandleScanAppsAsync(includeDocs: true);
+                }
+                break;
+            }
+
+            case "removeScanFolder":
+            {
+                string folder = root.TryGetProperty("folder", out var fEl) ? fEl.GetString()?.Trim() ?? "" : "";
+                State.Config.CustomScanFolders.RemoveAll(x => x.Equals(folder, StringComparison.OrdinalIgnoreCase));
+                SaveState();
+                BroadcastState();
                 break;
             }
 
@@ -1380,7 +1500,8 @@ public sealed class HelixAppController : IDisposable
                     delta
                 });
             },
-            _activeChatCts.Token);
+            _activeChatCts.Token,
+            enableTools: true);
 
         _isStreaming = false;
         _activeChatCts?.Dispose();
@@ -1396,14 +1517,62 @@ public sealed class HelixAppController : IDisposable
             GateWindow?.PostToWeb(new { type = "deepSenseUpdated", deepSense = _activeDeepSense.ToUiPreviewDto() });
         }
 
+        bool autoSwitchedToFocus = false;
         if (result.Success)
         {
-            assistantMsg.Content = result.FullText;
+            var parsed = AdaptiveBlockParser.ParseAssistantText(result.FullText, result.ToolCalls);
+            assistantMsg.Content = parsed.CleanText;
             assistantMsg.Interrupted = false;
+
+            // Attach parsed adaptive surface (and pin as Focus Surface if mode == "focus")
+            if (parsed.Surface is not null)
+            {
+                parsed.Surface.SessionId = activeSession.Id;
+                assistantMsg.Surface = parsed.Surface;
+                if (parsed.Surface.Mode == "focus")
+                {
+                    State.ActiveFocusSurface = parsed.Surface;
+                    autoSwitchedToFocus = true;
+                }
+            }
+
+            // Execute controlled LLM tool calls (gives the AI brain REAL verified hands!)
+            var receiptBlocks = new List<AdaptiveBlock>();
+            foreach (var tc in parsed.ToolCalls.Take(3))
+            {
+                var execOutcome = await ExecuteAgentToolCallAsync(tc, activeSession, assembled.ActiveMatter, excludeAmbientSense);
+                if (execOutcome.ReceiptBlock is not null)
+                    receiptBlocks.Add(execOutcome.ReceiptBlock);
+                if (execOutcome.PinnedFocusSurface is not null)
+                {
+                    execOutcome.PinnedFocusSurface.SessionId = activeSession.Id;
+                    State.ActiveFocusSurface = execOutcome.PinnedFocusSurface;
+                    assistantMsg.Surface ??= execOutcome.PinnedFocusSurface;
+                    autoSwitchedToFocus = true;
+                }
+            }
+
+            if (receiptBlocks.Count > 0)
+            {
+                assistantMsg.Surface ??= new AdaptiveSurface
+                {
+                    Title = "已执行行动",
+                    Mode = "inline",
+                    Category = "action_receipt",
+                    SessionId = activeSession.Id
+                };
+                assistantMsg.Surface.Blocks.InsertRange(0, receiptBlocks);
+                if (string.IsNullOrWhiteSpace(assistantMsg.Content))
+                    assistantMsg.Content = string.Join("\n", receiptBlocks.Select(b => b.Body).Where(x => !string.IsNullOrWhiteSpace(x)));
+            }
+
+            if (string.IsNullOrWhiteSpace(assistantMsg.Content) && assistantMsg.Surface is not null)
+                assistantMsg.Content = $"已为你切出专属卡片「{assistantMsg.Surface.Title}」。";
+
             _runtime.Update(
                 source: "nexus",
                 phase: HelixPhase.Success,
-                phaseReason: "对话响应完成",
+                phaseReason: "对话与受控行动完成",
                 health: new RuntimeHealthState { Status = "ok", Message = "运行正常", Code = "ok" });
         }
         else if (result.PartialPreserved)
@@ -1442,9 +1611,218 @@ public sealed class HelixAppController : IDisposable
             success = result.Success,
             interrupted = assistantMsg.Interrupted,
             error = result.ErrorMessage,
-            fullText = assistantMsg.Content
+            fullText = assistantMsg.Content,
+            surface = assistantMsg.Surface,
+            autoFocusSurface = autoSwitchedToFocus ? State.ActiveFocusSurface : null
         });
         BroadcastState();
+    }
+
+    private async Task<(AdaptiveBlock? ReceiptBlock, AdaptiveSurface? PinnedFocusSurface)> ExecuteAgentToolCallAsync(
+        AgentToolCall tc,
+        StrandSession session,
+        HelixMatter? matter,
+        bool excludeAmbientSense)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(tc.ArgumentsJson) ? "{}" : tc.ArgumentsJson);
+            var args = doc.RootElement;
+
+            switch (tc.Name.ToLowerInvariant())
+            {
+                case "open_resource":
+                {
+                    string target = args.TryGetProperty("target", out var tEl) ? tEl.GetString()?.Trim() ?? "" : "";
+                    if (string.IsNullOrWhiteSpace(target)) return (null, null);
+
+                    var resolved = LinkCatalogService.Resolve(State.Resources, target);
+                    var hit = resolved.Match ?? LinkCatalogService.SearchLocalAndForgotten(State.Resources, target, DateTimeOffset.UtcNow, 1).FirstOrDefault().Resource;
+                    if (hit is not null)
+                    {
+                        var launch = await _actionEnv.LaunchAuthorizedResourceAsync(hit, CancellationToken.None);
+                        if (launch.Invoked)
+                        {
+                            RecordResourceUse(hit.Path, hit.Id);
+                            var ver = await _actionEnv.VerifyAppRunningAsync(hit, 2200, CancellationToken.None);
+                            string statusText = ver.Verified
+                                ? $"✓ 已打开「{hit.Title}」并通过窗口校验"
+                                : $"✓ 已发起打开「{hit.Title}」（网页/外壳需在目标窗口确认）";
+                            return (new AdaptiveBlock
+                            {
+                                Kind = "status",
+                                Heading = $"打开资源 · {hit.Title}",
+                                Body = statusText,
+                                Tone = "success",
+                                Actions = [new BlockAction { Label = $"再次打开 {hit.Title}", Type = "open_resource", Target = hit.Path, Style = "secondary" }]
+                            }, null);
+                        }
+                        return (new AdaptiveBlock { Kind = "status", Heading = $"打开 {hit.Title} 失败", Body = launch.Error ?? launch.Detail, Tone = "error" }, null);
+                    }
+
+                    if (LinkCatalogService.IsWebsite(target))
+                    {
+                        TryLaunchSilent(target);
+                        return (new AdaptiveBlock { Kind = "status", Heading = "打开网页", Body = $"✓ 已发起打开 {target}", Tone = "success" }, null);
+                    }
+                    return (new AdaptiveBlock { Kind = "status", Heading = "未找到对应资源", Body = $"在已扫描的应用、文档和书签中未找到「{target}」。", Tone = "warning" }, null);
+                }
+
+                case "handoff_to_resource":
+                {
+                    string target = args.TryGetProperty("target", out var tEl) ? tEl.GetString()?.Trim() ?? "" : "";
+                    string prompt = args.TryGetProperty("prompt", out var pEl) ? pEl.GetString()?.Trim() ?? "" : "";
+                    var resolved = LinkCatalogService.Resolve(State.Resources, target);
+                    var hit = resolved.Match ?? State.Resources.FirstOrDefault(r => r.OwnedOrAvailable && r.Title.ContainsIgnoreCase(target));
+                    if (hit is null)
+                        return (new AdaptiveBlock { Kind = "status", Heading = "资源未就绪", Body = $"未在你已拥有的资源中找到「{target}」。", Tone = "warning" }, null);
+
+                    string fullPrompt = string.IsNullOrWhiteSpace(prompt)
+                        ? ResourceDispatchEngine.BuildHandoffPrompt(State, matter, hit, session.Title, _activeDeepSense, _pulse.LastExternalSnapshot, excludeAmbientSense)
+                        : prompt;
+
+                    var (run, _) = await _actionExecutor.ExecuteHandoffAsync(State, hit, matter, "understand", session.Title, fullPrompt, CancellationToken.None);
+                    _lastActionRun = run;
+                    State.RecentActionRuns.Add(run);
+                    RecordResourceUse(hit.Path, hit.Id);
+                    return (new AdaptiveBlock
+                    {
+                        Kind = "status",
+                        Heading = $"上下文接力 → {hit.Title}",
+                        Body = run.FeedbackMessage,
+                        Tone = run.Status == "succeeded" ? "success" : "warning"
+                    }, null);
+                }
+
+                case "search_local_resources":
+                {
+                    string keyword = args.TryGetProperty("keyword", out var kEl) ? kEl.GetString()?.Trim() ?? "" : "";
+                    var matches = LinkCatalogService.SearchLocalAndForgotten(State.Resources, keyword, DateTimeOffset.UtcNow, 6);
+                    var items = matches.Select(m => new ResourceBlockItem
+                    {
+                        Id = m.Resource.Id,
+                        Title = m.Resource.Title,
+                        PathOrUrl = m.Resource.Path,
+                        Kind = m.Resource.Kind,
+                        Reason = m.Resource.UsageNote,
+                        Badge = m.IsForgotten ? $"遗忘 {m.DaysUntouched} 天" : (m.Resource.SourceOrigin == "bookmark" ? "书签" : m.Resource.Kind),
+                        IsForgotten = m.IsForgotten,
+                        SupportsHandoff = m.Resource.SupportsContextHandoff,
+                        PrimaryAction = new BlockAction { Label = "打开", Type = "open_resource", Target = m.Resource.Path, Style = "primary" }
+                    }).ToList();
+
+                    var surface = new AdaptiveSurface
+                    {
+                        Title = string.IsNullOrWhiteSpace(keyword) ? "电脑里的相关与遗忘资料" : $"与「{keyword}」相关的本机资源",
+                        Subtitle = items.Count > 0 ? $"自动从本机软件、文档与书签中捞出 {items.Count} 项（无需手动登记）" : $"本地暂未索引到含「{keyword}」的文件，可在设置添加自定义目录",
+                        Mode = "focus",
+                        Category = "resources",
+                        Blocks = [new AdaptiveBlock { Kind = "resources", Heading = "本机检索结果", Resources = items }],
+                        SteeringChips = AdaptiveBlockParser.BuildDefaultSteeringChips(string.IsNullOrWhiteSpace(keyword) ? "学习资料" : keyword)
+                    };
+                    return (null, surface);
+                }
+
+                case "show_focus_surface":
+                {
+                    string rawSurf = args.TryGetProperty("surface_json", out var sEl) ? sEl.GetString() ?? "" : args.GetRawText();
+                    var surf = AdaptiveBlockParser.TryParseSurfaceJson(rawSurf);
+                    if (surf is not null)
+                    {
+                        surf.Mode = "focus";
+                        return (null, surf);
+                    }
+                    return (null, null);
+                }
+            }
+        }
+        catch { }
+        return (null, null);
+    }
+
+    private async Task HandleExecuteBlockActionAsync(JsonElement root)
+    {
+        string type = root.TryGetProperty("type", out var tEl) ? tEl.GetString()?.Trim().ToLowerInvariant() ?? "" : "";
+        string target = root.TryGetProperty("target", out var tgEl) ? tgEl.GetString()?.Trim() ?? "" : "";
+        string payload = root.TryGetProperty("payload", out var pEl) ? pEl.GetString()?.Trim() ?? "" : "";
+
+        switch (type)
+        {
+            case "open_resource":
+            case "open_url":
+            {
+                var hit = State.Resources.FirstOrDefault(r => r.Id == target || r.Path.Equals(target, StringComparison.OrdinalIgnoreCase))
+                    ?? LinkCatalogService.Resolve(State.Resources, target).Match;
+                if (hit is not null)
+                    ExecuteOpenPath(hit.Path, hit.Id, collapseAfter: false);
+                else if (LinkCatalogService.IsWebsite(target) || (LinkCatalogService.IsLocalWindowsPath(target) && File.Exists(target)))
+                {
+                    TryLaunchSilent(target);
+                    GateWindow?.PostToWeb(new { type = "toast", text = $"已打开 {LinkCatalogService.CleanDisplayName(target)}" });
+                }
+                else
+                    GateWindow?.PostToWeb(new { type = "toast", text = $"未找到资源「{target}」" });
+                break;
+            }
+
+            case "handoff_resource":
+            {
+                var hit = State.Resources.FirstOrDefault(r => r.Id == target)
+                    ?? LinkCatalogService.Resolve(State.Resources, target).Match
+                    ?? State.Resources.FirstOrDefault(r => r.OwnedOrAvailable && r.Title.ContainsIgnoreCase(target));
+                if (hit is null)
+                {
+                    GateWindow?.PostToWeb(new { type = "toast", text = $"未找到已授权资源「{target}」" });
+                    return;
+                }
+                var matter = State.ActiveMatterId is not null ? State.Matters.FirstOrDefault(m => m.Id == State.ActiveMatterId) : null;
+                string prompt = ResourceDispatchEngine.BuildHandoffPrompt(
+                    State, matter, hit, string.IsNullOrWhiteSpace(payload) ? $"协作处理：{hit.Title}" : payload,
+                    _activeDeepSense, _pulse.LastExternalSnapshot, excludeAmbientSense: false);
+                var (run, _) = await _actionExecutor.ExecuteHandoffAsync(State, hit, matter, "understand", payload, prompt, CancellationToken.None);
+                _lastActionRun = run;
+                State.RecentActionRuns.Add(run);
+                RecordResourceUse(hit.Path, hit.Id);
+                SaveState();
+                BroadcastState();
+                GateWindow?.PostToWeb(new { type = "actionExecuted", text = run.FeedbackMessage, collapse = false });
+                break;
+            }
+
+            case "steer":
+                CognitiveHookEngine.RecordSteeringFeedback(State.Adaptation, target);
+                SaveState();
+                if (!string.IsNullOrWhiteSpace(payload))
+                {
+                    HideBubble();
+                    GateWindow?.WakeAndOpenChat();
+                    await RunNexusTurnAsync(payload, null, []);
+                }
+                break;
+
+            case "send_prompt":
+                if (!string.IsNullOrWhiteSpace(payload))
+                {
+                    HideBubble();
+                    GateWindow?.WakeAndOpenChat();
+                    await RunNexusTurnAsync(payload, null, []);
+                }
+                break;
+
+            case "promote_focus":
+                if (_lastBubbleDecision?.Surface is not null)
+                {
+                    var surf = _lastBubbleDecision.Surface;
+                    surf.Mode = "focus";
+                    State.ActiveFocusSurface = surf;
+                    HideBubble();
+                    SaveState();
+                    BroadcastState();
+                    GateWindow?.WakeAndOpenChat();
+                    GateWindow?.PostToWeb(new { type = "focusSurfaceUpdated", surface = surf, autoFocus = true });
+                }
+                break;
+        }
     }
 
     private async Task HandleRegenerateLastAsync()
@@ -1464,20 +1842,12 @@ public sealed class HelixAppController : IDisposable
 
     private string? BuildContextBadge(List<InputAttachment> attachments, AssembledContextResult? assembled = null, bool excludeAmbientSense = false)
     {
+        // Keep chat stream ultra-clean: hide raw developer token telemetry inside State Inspector!
         var tags = new List<string>();
         if (assembled?.ActiveMatter is not null)
-            tags.Add($"事情 · {assembled.ActiveMatter.Title}");
+            tags.Add(assembled.ActiveMatter.Title);
         if (!excludeAmbientSense && _activeDeepSense is not null && _activeDeepSense.Tier >= 1 && _activeDeepSense.IsFresh(DateTimeOffset.UtcNow))
-        {
-            tags.Add($"深度感知 T{_activeDeepSense.Tier} · {_activeDeepSense.AppName}");
-        }
-        else if (!excludeAmbientSense && State.Config.PulseEnabled && State.Config.ShareActivityWithAi &&
-            _pulse.LastExternalSnapshot.IsFresh(DateTimeOffset.UtcNow, 300))
-        {
-            tags.Add($"感知 · {_pulse.LastExternalSnapshot.AppName}");
-        }
-        if (assembled is not null)
-            tags.Add($"{assembled.Snapshot.UsedTokens}/{assembled.Snapshot.BudgetTokens} tok");
+            tags.Add($"T{_activeDeepSense.Tier} · {_activeDeepSense.AppName}");
         if (attachments.Count > 0)
             tags.Add($"附件 · {attachments.Count}");
         return tags.Count > 0 ? string.Join(" · ", tags) : null;
@@ -1627,15 +1997,21 @@ public sealed class HelixAppController : IDisposable
         };
     }
 
-    private async Task HandleScanAppsAsync()
+    private async Task HandleScanAppsAsync(bool includeDocs = false)
     {
         var discovered = await Task.Run(WindowsAppDiscovery.DiscoverAll);
+        if (includeDocs || State.Config.AutoIndexLocalDocs)
+        {
+            var localDocs = await Task.Run(() => WindowsLocalResourceScanner.ScanAll(State.Config.CustomScanFolders));
+            discovered.AddRange(localDocs);
+        }
         int before = State.Resources.Count;
         LinkCatalogService.MergeDiscoveredResources(State, discovered);
         int added = State.Resources.Count - before;
         SaveState();
         BroadcastState();
-        var toast = new { type = "toast", text = added > 0 ? $"自动发现并新增 {added} 个本机应用" : $"扫描完成，当前资源库共 {State.Resources.Count} 项" };
+        string scopeLabel = (includeDocs || State.Config.AutoIndexLocalDocs) ? "本机应用、学习文档与书签" : "本机应用";
+        var toast = new { type = "toast", text = added > 0 ? $"自动发现并新增 {added} 项{scopeLabel}" : $"扫描完成，当前资源库共 {State.Resources.Count} 项" };
         GateWindow?.PostToWeb(toast);
         SettingsWindow?.PostToWeb(toast);
     }
@@ -1856,6 +2232,30 @@ public sealed class HelixAppController : IDisposable
             return;
         }
 
+        if (actionType == "promote_focus")
+        {
+            if (_lastBubbleDecision?.Surface is not null)
+            {
+                var surf = _lastBubbleDecision.Surface;
+                surf.Mode = "focus";
+                State.ActiveFocusSurface = surf;
+                SaveState();
+                BroadcastState();
+                GateWindow?.WakeAndOpenChat();
+                GateWindow?.PostToWeb(new { type = "focusSurfaceUpdated", surface = surf, autoFocus = true });
+            }
+            return;
+        }
+
+        if (actionType is "handoff_resource" or "open_url" or "steer" or "send_prompt")
+        {
+            string target = root.TryGetProperty("target", out var tg) ? tg.GetString()?.Trim() ?? "" : "";
+            string actPayload = string.IsNullOrWhiteSpace(payload) && root.TryGetProperty("text", out var tx) ? tx.GetString()?.Trim() ?? "" : payload;
+            var syntheticJson = JsonSerializer.Serialize(new { type = actionType, target, payload = actPayload });
+            _ = HandleExecuteBlockActionAsync(JsonDocument.Parse(syntheticJson).RootElement);
+            return;
+        }
+
         if (actionType == "expand_chat" || choice == "reply")
         {
             GateWindow?.WakeAndOpenChat(prefill: payload);
@@ -1963,6 +2363,14 @@ public sealed class HelixAppController : IDisposable
         // 5. Route candidate decision through L0–L5 PrimeDecisionEngine (focus + cost + cooldown gated!)
         PrimeDecision? candidate = repetitionDecision
             ?? (offer is not null ? PrimeDecisionEngine.FromProactiveOffer(offer, State) : null);
+
+        if (candidate is null && State.Config.CognitiveHooksEnabled && focusState == "idle" && idle >= 45_000 && snap.Valid)
+        {
+            bool hasForgottenDoc = State.Resources.Any(r =>
+                r.Kind == "file" && r.LastModifiedUtc is not null && (nowUtc - r.LastModifiedUtc.Value).TotalDays >= 7);
+            if (hasForgottenDoc)
+                candidate = CognitiveHookEngine.BuildCognitiveHookDecision(State, "forgotten_resource_hook", nowUtc, isPreview: false);
+        }
 
         if (candidate is not null && !_isGateExpanded && BubbleWindow is null)
         {

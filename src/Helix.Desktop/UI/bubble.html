@@ -7,6 +7,7 @@
   <link rel="icon" href="data:," />
   <style>html,body{background:transparent!important;}</style>
   <link rel="stylesheet" href="common.css" />
+  <link rel="stylesheet" href="helix-blocks.css" />
   <style>
     body {
       padding: 12px;
@@ -46,6 +47,7 @@
       justify-content: space-between;
       font-size: 11px;
       color: var(--text-secondary);
+      flex-shrink: 0;
     }
     .b-brand {
       display: flex;
@@ -85,6 +87,8 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
     }
     .b-prompt-box {
       font-size: 12px;
@@ -159,6 +163,7 @@
       display: flex;
       gap: 7px;
       margin-top: 2px;
+      flex-shrink: 0;
     }
     .b-btn {
       flex: 1;
@@ -208,7 +213,7 @@
           <path d="M17 2c0 5.5-10 5.5-10 10s10 4.5 10 10" stroke="#bca2ff" stroke-width="2.4" stroke-linecap="round"/>
         </svg>
         <span>HELIX</span>
-        <span id="bLevel" class="b-level-tag">L3 · 主动建议</span>
+        <span id="bLevel" class="b-level-tag">L3 · 主动钩子</span>
       </div>
       <div class="b-links">
         <button id="btnReply" class="b-link">展开聊聊</button>
@@ -228,6 +233,7 @@
   </div>
 
   <script src="markdown.js"></script>
+  <script src="helix-blocks.js"></script>
   <script>
     (() => {
       const isNative = Boolean(window.chrome && window.chrome.webview);
@@ -244,30 +250,45 @@
       const esc = (s) => HelixMarkdown.escapeHtml(s ?? "");
 
       let decision = {
-        id: "demo",
-        category: "app_pair",
-        kindIndex: 0,
+        id: "demo-hook",
+        category: "study_hook",
+        kindIndex: 1,
         level: 3,
-        message: "以后打开系统解剖学教材时，要顺便打开 NotebookLM 吗？",
-        detail: "悬停可暂停倒计时 · 可直接在气泡中完成操作",
-        reason: "连续观察到 3 次相同顺序，未读取窗口正文。",
-        observations: ["打开教材后 45 秒内打开 NotebookLM（3 次）"],
+        message: "花 15 秒用 1 道微问题热身进入细胞生物学？",
+        detail: "不想啃整章的话，点一下选项就地看解析 · 支持一键展开为聚焦卡片",
+        reason: "认知钩子预览（降低 0→1 启动阻力 · 悬停暂停倒计时）",
+        observations: ["检测到自然停顿，轻声抛出一枚 15 秒细胞生物学微钩子"],
         isPreview: true,
-        card: {
-          cardType: "repetition_offer",
-          prompt: "触发规律：阅读教材 → 45 秒内打开 NotebookLM（3/3 次）"
+        surface: {
+          title: "15 秒细胞生物学微钩子",
+          subtitle: "线粒体半自主性",
+          mode: "bubble",
+          blocks: [
+            {
+              kind: "choice",
+              heading: "为什么线粒体拥有自己的环状 DNA，但 99% 的蛋白仍由细胞核编码？",
+              options: [
+                { id: "a", label: "A. 演化中大量基因转移至细胞核，只保留极疏水核心亚基在本地合成", feedback: "答对了！内共生演化中基因向核转移更利于统一调控与修复；少数极疏水呼吸链亚基留在本地合成，避免了跨膜转运难题。", isCorrect: true },
+                { id: "b", label: "B. 线粒体 DNA 无法转录，仅作为结构支架存在", feedback: "线粒体有自己完整的转录和核糖体翻译系统，人类 mtDNA 编码 13 种核心呼吸链多肽。", isCorrect: false }
+              ]
+            }
+          ],
+          steeringChips: [
+            { label: "挖深分子机制", direction: "deeper", prompt: "顺着线粒体蛋白 TOM/TIM 跨膜转运再挖深一层" },
+            { label: "举个临床病例", direction: "clinical", prompt: "结合临床线粒体脑肌病 MELAS 串讲这个知识点" }
+          ]
         },
         actions: [
-          { label: "以后自动", type: "auto_pair_always", style: "primary" },
-          { label: "仅这一次", type: "auto_pair_once", style: "secondary" },
-          { label: "不用", type: "decline", style: "ghost" }
+          { label: "展开聚焦继续学", type: "promote_focus", style: "primary" },
+          { label: "带去 Gemini", type: "handoff_resource", resourceId: "r-gemini", payload: "深入拆解线粒体半自主性与 TOM/TIM 蛋白转运", style: "secondary" },
+          { label: "先算了", type: "later", style: "ghost" }
         ]
       };
 
       let showReason = false;
       let hovered = false;
       let selectedChoiceId = null;
-      let totalMs = 12000;
+      let totalMs = 15000;
       let remainingMs = totalMs;
 
       function postBubbleAction(payload) {
@@ -284,16 +305,49 @@
             reason: decision.reason || "",
             ...payload
           });
+        } else {
+          window.__LAST_BUBBLE_ACTION__ = payload;
         }
       }
 
       function renderDynamicCard() {
-        const spec = decision.card;
+        bDynamic.onclick = null;
         if (showReason) {
           const obs = (decision.observations || []).map((o) => `• ${esc(o)}`).join("<br>");
           bDynamic.innerHTML = `<div class="b-prompt-box">${obs || esc(decision.reason)}</div>`;
           return;
         }
+
+        // Priority 1: Unified v0.19 7-Block AdaptiveSurface (Cognitive Hooks / Resources / TodoList)
+        if (decision.surface && Array.isArray(decision.surface.blocks) && decision.surface.blocks.length > 0 && window.HelixBlocks) {
+          window.HelixBlocks.renderSurface(bDynamic, decision.surface, {
+            compact: true,
+            inline: false,
+            showHeader: false,
+            onChoicePicked: () => { remainingMs = totalMs; },
+            onAction: (act) => {
+              postBubbleAction({
+                choice: "accept",
+                actionType: act.type,
+                target: act.target || "",
+                resourcePath: act.type === "open_resource" ? (act.target || "") : "",
+                payload: act.payload || ""
+              });
+            },
+            onSteer: (chip) => {
+              postBubbleAction({
+                choice: "accept",
+                actionType: "steer",
+                target: chip.direction || "",
+                payload: chip.prompt || chip.label || ""
+              });
+            }
+          });
+          return;
+        }
+
+        // Fallback: v0.16 Legacy DynamicCardSpec
+        const spec = decision.card;
         if (!spec || spec.cardType === "none") {
           bDynamic.innerHTML = "";
           return;
@@ -338,11 +392,14 @@
       }
 
       function render() {
+        const hasSurface = Boolean(decision.surface && Array.isArray(decision.surface.blocks) && decision.surface.blocks.length > 0);
         const cardType = decision.card && decision.card.cardType ? decision.card.cardType : "none";
-        bLevel.textContent = cardType === "quick_choice" ? "L3 · 认知检验"
-          : cardType === "resource_bundle" ? "L3 · 环境准备"
-          : cardType === "repetition_offer" ? "L3 · 重复动作代办"
-          : "L3 · 主动建议";
+        bLevel.textContent = hasSurface
+          ? (decision.category === "study_hook" ? "L3 · 认知微钩子" : decision.category === "resource_prep" ? "L3 · 遗忘资料唤醒" : "L3 · 聚焦预览")
+          : (cardType === "quick_choice" ? "L3 · 认知检验"
+            : cardType === "resource_bundle" ? "L3 · 环境准备"
+            : cardType === "repetition_offer" ? "L3 · 重复动作代办"
+            : "L3 · 主动建议");
 
         bTitle.textContent = showReason ? "询问依据（客观观察）" : (decision.message || "");
         bDetail.textContent = showReason ? (decision.reason || "") : (decision.detail || "");
@@ -403,7 +460,11 @@
         const act = (decision.actions || [])[idx];
         if (!act) return;
 
-        if (act.type === "open_bundle") {
+        if (act.type === "promote_focus") {
+          postBubbleAction({ choice: "accept", actionType: "promote_focus" });
+        } else if (act.type === "handoff_resource") {
+          postBubbleAction({ choice: "accept", actionType: "handoff_resource", target: act.resourceId || act.resourcePath || "", payload: act.payload || "" });
+        } else if (act.type === "open_bundle") {
           const paths = ((decision.card && decision.card.resources) || [])
             .filter((r) => r.selected !== false)
             .map((r) => r.path);
@@ -436,7 +497,7 @@
             decision = ev.data.decision;
             showReason = false;
             selectedChoiceId = null;
-            totalMs = Math.max(8500, Math.min(25000, (decision.expiresInSeconds || 14) * 1000));
+            totalMs = Math.max(8500, Math.min(25000, (decision.expiresInSeconds || 15) * 1000));
             remainingMs = totalMs;
             render();
           }

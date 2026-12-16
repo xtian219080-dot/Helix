@@ -1,0 +1,498 @@
+/* Helix v0.19 — Unified 7-Block Adaptive Output Engine Styles
+   Shared seamlessly across:
+   1. L3 Proactive Hook Bubble (compact)
+   2. Gate Focus Surface (focus mode — hides long chat stream)
+   3. Inline Message Surface (embedded beneath assistant bubbles) */
+
+.hx-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #eaf2ff;
+  font-size: 12.6px;
+  line-height: 1.48;
+}
+
+.hx-surface.is-compact {
+  gap: 7px;
+  font-size: 12px;
+}
+
+.hx-surface.is-inline {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(186, 218, 255, 0.12);
+  gap: 7px;
+}
+
+.hx-surface-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hx-surface-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f4f8ff;
+  line-height: 1.35;
+}
+
+.hx-surface.is-compact .hx-surface-title,
+.hx-surface.is-inline .hx-surface-title {
+  font-size: 12.6px;
+}
+
+.hx-surface-sub {
+  font-size: 11.4px;
+  color: var(--text-secondary, #9db2ce);
+  margin-top: 2px;
+}
+
+.hx-surface-head-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+/* Generic block card wrapper */
+.hx-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.042);
+  border: 1px solid rgba(186, 218, 255, 0.13);
+}
+
+.hx-surface.is-compact .hx-block,
+.hx-surface.is-inline .hx-block {
+  padding: 8px 10px;
+  border-radius: 12px;
+  gap: 5px;
+}
+
+.hx-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hx-block-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #d6f7ef;
+  letter-spacing: 0.2px;
+}
+
+.hx-block-meta {
+  font-size: 10.8px;
+  color: var(--text-secondary, #9db2ce);
+}
+
+/* 1. Summary Block */
+.hx-summary-body {
+  font-size: 12.5px;
+  color: #e4eeff;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+/* 2. Checklist (TodoList) Block */
+.hx-check-bar-wrap {
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.hx-check-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #75f3db, #bca2ff);
+  transition: width 0.22s ease;
+}
+
+.hx-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hx-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(12, 20, 34, 0.54);
+  border: 1px solid rgba(186, 218, 255, 0.11);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.hx-check-item:hover {
+  border-color: rgba(117, 243, 219, 0.3);
+  background: rgba(18, 30, 50, 0.66);
+}
+
+.hx-check-item.is-done {
+  opacity: 0.68;
+  border-color: rgba(108, 233, 181, 0.28);
+  background: rgba(108, 233, 181, 0.06);
+}
+
+.hx-check-box {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin-top: 1px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(117, 243, 219, 0.55);
+  background: transparent;
+  color: #0e1c2e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.hx-check-item.is-done .hx-check-box {
+  background: linear-gradient(135deg, #75f3db, #6ce9b5);
+  border-color: transparent;
+}
+
+.hx-check-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hx-check-text {
+  font-size: 12.4px;
+  color: #eef5ff;
+  line-height: 1.42;
+}
+
+.hx-check-item.is-done .hx-check-text {
+  text-decoration: line-through;
+  color: #9db2ce;
+}
+
+.hx-check-note {
+  font-size: 11px;
+  color: var(--text-secondary, #9db2ce);
+}
+
+.hx-check-act {
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+/* 3. Resources Block (Forgotten / Local / New Discovery) */
+.hx-res-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hx-res-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  background: rgba(12, 20, 34, 0.54);
+  border: 1px solid rgba(186, 218, 255, 0.12);
+}
+
+.hx-res-row.is-forgotten {
+  border-color: rgba(255, 200, 112, 0.34);
+  background: rgba(255, 200, 112, 0.055);
+}
+
+.hx-res-row.is-new {
+  border-color: rgba(117, 243, 219, 0.32);
+  background: rgba(117, 243, 219, 0.055);
+}
+
+.hx-res-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hx-res-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hx-res-title {
+  font-size: 12.2px;
+  font-weight: 600;
+  color: #f0f6ff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.hx-badge {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(186, 218, 255, 0.12);
+  color: #cfe0ff;
+  white-space: nowrap;
+}
+
+.hx-badge.forgotten {
+  background: rgba(255, 198, 108, 0.18);
+  border: 1px solid rgba(255, 198, 108, 0.38);
+  color: #ffd894;
+}
+
+.hx-badge.discovery {
+  background: rgba(117, 243, 219, 0.16);
+  border: 1px solid rgba(117, 243, 219, 0.38);
+  color: #9bf5e5;
+}
+
+.hx-res-reason {
+  font-size: 11px;
+  color: var(--text-secondary, #9db2ce);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 4. Compare Block */
+.hx-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 7px;
+}
+
+.hx-compare-col {
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(12, 20, 34, 0.54);
+  border: 1px solid rgba(186, 218, 255, 0.13);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hx-compare-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f2f7ff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.hx-compare-pt {
+  font-size: 11.2px;
+  color: #c8d8f0;
+  line-height: 1.42;
+}
+
+/* 5. Choice (Micro-Hook / Self-Test) Block */
+.hx-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hx-choice-btn {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(186, 218, 255, 0.15);
+  background: rgba(12, 20, 34, 0.56);
+  color: #eaf2ff;
+  font-size: 11.9px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.hx-choice-btn:hover {
+  background: rgba(117, 243, 219, 0.12);
+  border-color: rgba(117, 243, 219, 0.4);
+}
+
+.hx-choice-btn.is-correct {
+  background: rgba(108, 233, 181, 0.17);
+  border-color: rgba(108, 233, 181, 0.58);
+  color: #e9fff5;
+}
+
+.hx-choice-btn.is-wrong {
+  background: rgba(255, 122, 138, 0.15);
+  border-color: rgba(255, 122, 138, 0.5);
+  color: #ffe4e8;
+}
+
+.hx-choice-btn.is-picked {
+  background: rgba(188, 162, 255, 0.16);
+  border-color: rgba(188, 162, 255, 0.55);
+}
+
+.hx-choice-feedback {
+  font-size: 11.5px;
+  color: #dcebff;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(188, 162, 255, 0.12);
+  border-left: 2.5px solid #bca2ff;
+  line-height: 1.48;
+}
+
+/* 6. Keypoints Block */
+.hx-kp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hx-kp-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12.1px;
+  color: #e5f0ff;
+  line-height: 1.46;
+}
+
+.hx-kp-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #75f3db, #bca2ff);
+  margin-top: 7px;
+  flex-shrink: 0;
+}
+
+/* 7. Status / Verified Action Receipt Block */
+.hx-block.is-status {
+  border-left: 3px solid rgba(117, 243, 219, 0.6);
+  background: rgba(117, 243, 219, 0.065);
+}
+
+.hx-block.is-status.tone-success {
+  border-left-color: #6ce9b5;
+  background: rgba(108, 233, 181, 0.085);
+}
+
+.hx-block.is-status.tone-warning {
+  border-left-color: #ffc870;
+  background: rgba(255, 200, 112, 0.085);
+}
+
+.hx-block.is-status.tone-error {
+  border-left-color: #ff7a8a;
+  background: rgba(255, 122, 138, 0.09);
+}
+
+/* Block & Action Buttons */
+.hx-act-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(186, 218, 255, 0.18);
+  background: rgba(255, 255, 255, 0.065);
+  color: #e6f1ff;
+  font-size: 11.3px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.hx-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.hx-btn.primary {
+  background: linear-gradient(135deg, #82f3de, #b4a7ff);
+  border-color: transparent;
+  color: #0f1b2e;
+  font-weight: 600;
+}
+
+.hx-btn.primary:hover {
+  filter: brightness(1.06);
+  color: #0b1526;
+}
+
+.hx-btn.ghost {
+  background: transparent;
+  border-color: rgba(186, 218, 255, 0.12);
+  color: var(--text-secondary, #9db2ce);
+}
+
+/* Bidirectional Steering Chips Bar */
+.hx-steer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.hx-steer-label {
+  font-size: 10.5px;
+  color: var(--text-muted, #7f95b4);
+  margin-right: 2px;
+}
+
+.hx-steer-chip {
+  padding: 3px 9px;
+  border-radius: 99px;
+  border: 1px solid rgba(188, 162, 255, 0.28);
+  background: rgba(188, 162, 255, 0.09);
+  color: #dfd3ff;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.hx-steer-chip:hover {
+  background: rgba(188, 162, 255, 0.2);
+  border-color: rgba(188, 162, 255, 0.55);
+  color: #ffffff;
+}

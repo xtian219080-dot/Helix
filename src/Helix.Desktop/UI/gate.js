@@ -15,6 +15,9 @@
   const dnaAnchor = document.getElementById("dnaAnchor");
   const promptInput = document.getElementById("promptInput");
   const chatStream = document.getElementById("chatStream");
+  const focusSurface = document.getElementById("focusSurface");
+  const btnToggleFocusView = document.getElementById("btnToggleFocusView");
+  const focusToggleLabel = document.getElementById("focusToggleLabel");
   const inlineDrawer = document.getElementById("inlineDrawer");
   const stateInspector = document.getElementById("stateInspector");
   const sessionDrawer = document.getElementById("sessionDrawer");
@@ -63,33 +66,35 @@
     resources: isNative ? [] : [
       { id: "r-gemini", title: "Gemini", path: "https://gemini.google.com/", kind: "web", strengths: ["深度讨论", "联网调研", "长文理解"], supportsContextHandoff: true, ownedOrAvailable: true },
       { id: "r-nlm", title: "NotebookLM", path: "https://notebooklm.google.com/", kind: "web", strengths: ["教材梳理", "多文档问答", "复习卡片"], supportsContextHandoff: true, ownedOrAvailable: true },
-      { id: "r-chatgpt", title: "ChatGPT", path: "https://chatgpt.com/", kind: "web", strengths: ["方案讨论", "创意头脑风暴", "写作润色"], supportsContextHandoff: true, ownedOrAvailable: true }
+      { id: "r-chatgpt", title: "ChatGPT", path: "https://chatgpt.com/", kind: "web", strengths: ["方案讨论", "创意头脑风暴", "写作润色"], supportsContextHandoff: true, ownedOrAvailable: true },
+      { id: "r-cellbio-pdf", title: "细胞生物学_第5章_线粒体笔记.pdf", path: "C:\\Users\\Student\\Documents\\细胞生物学_第5章_线粒体笔记.pdf", kind: "file", sourceOrigin: "local_doc", usageNote: "Documents · 已沉淀 14 天", ownedOrAvailable: true }
     ],
     handoffRecords: [],
     pendingHandoffReturn: null,
+    activeFocusSurface: null,
     sessions: [
-      { id: "s-demo-1", title: "神经系统解剖复习", matterId: "matter-helix-next", preview: "皮质脊髓侧束在延髓锥体交叉", messageCount: 2, updatedAtUtc: new Date().toISOString() },
-      { id: "s-demo-2", title: "Helix v0.18 资源接力", matterId: "matter-helix-next", preview: "Gemini 讨论与回流沉淀", messageCount: 0, updatedAtUtc: new Date().toISOString() }
+      { id: "s-demo-1", title: "细胞生物学复习", matterId: null, preview: "线粒体半自主性与呼吸链", messageCount: 0, updatedAtUtc: new Date().toISOString() },
+      { id: "s-demo-2", title: "Helix v0.19 下一代", matterId: "matter-helix-next", preview: "7 块自适应积木与全机资源发现", messageCount: 0, updatedAtUtc: new Date().toISOString() }
     ],
     activeSessionId: "s-demo-1",
     messages: [],
     memoryNotes: [],
     matters: [
-      { id: "matter-helix-next", title: "Helix 下一代开发", status: "active", goal: "资源调度、上下文接力与回流沉淀" }
+      { id: "matter-helix-next", title: "Helix 下一代开发", status: "active", goal: "按需自适应交互、主动钩子与全机资源协调" }
     ],
-    activeMatterId: "matter-helix-next",
-    pulseSnapshot: isNative ? null : { valid: true, appName: "Chrome", windowTitle: "系统解剖学 · 神经系统" },
+    activeMatterId: null,
+    pulseSnapshot: isNative ? null : { valid: true, appName: "Chrome", windowTitle: "细胞生物学 · 线粒体与能量代谢" },
     deepSense: isNative ? null : {
       tier: 1,
       appName: "Chrome",
-      windowTitle: "系统解剖学 · 神经系统",
-      browserUrl: "https://notebooklm.google.com/notebook/anatomy",
+      windowTitle: "细胞生物学 · 线粒体与能量代谢",
+      browserUrl: "https://notebooklm.google.com/notebook/cellbio",
       hasSelection: true,
-      selectionLength: 42,
+      selectionLength: 38,
       hasExcerpt: true,
-      excerptLength: 380,
+      excerptLength: 360,
       hasVisualFrame: false,
-      whisperLabel: "Chrome · 系统解剖学（含 选中文本 · 网页地址 · 当前段落）"
+      whisperLabel: "Chrome · 细胞生物学（含 选中文本 · 网页地址 · 当前段落）"
     },
     isStreaming: false
   };
@@ -97,7 +102,7 @@
   let runtimeState = {
     phase: isNative ? "unknown" : "idle",
     phaseLabel: isNative ? "未初始化" : "待机感知",
-    activeMatter: isNative ? null : { id: "matter-helix-next", title: "Helix 下一代开发", status: "active" },
+    activeMatter: null,
     context: { usedTokens: 0, budgetTokens: 3200, memoryCount: 0, historyTurnsIncluded: 0, historyTurnsTotal: 0, sources: [] },
     perception: { status: isNative ? "unknown" : "active", activeApp: isNative ? "" : "Chrome", focusState: "unknown", interruptionCost: 0.5, lastEventUtc: null },
     memory: { status: "idle", hitCount: 0, totalCount: 0 },
@@ -157,6 +162,7 @@
   let plusOpen = false;
   let inspectorOpen = false;
   let sessionDrawerOpen = false;
+  let focusViewActive = false;
   let sessionFilter = "";
   let excludeSenseForTurn = false;
   let handoffManualInputOpen = false;
@@ -502,6 +508,14 @@
     }
     const maxH = maxStageH;
     if (chatExpandedTall || inspectorOpen || sessionDrawerOpen) return Math.min(580, maxH);
+    if (focusViewActive && appState.activeFocusSurface) {
+      let fh = 480;
+      if (whisperOpen) fh += 26;
+      if (returnBarOpen) fh += handoffManualInputOpen ? 72 : 38;
+      if (plusOpen) fh += 120;
+      if (drawerOpen) fh += Math.min(180, drawerH);
+      return Math.max(410, Math.min(maxH, fh));
+    }
     const msgCount = appState.messages.length;
     const totalChars = appState.messages.reduce((acc, m) => acc + (m.content?.length || 0), 0);
     let h = 320 + Math.min(240, msgCount * 38 + Math.floor(totalChars / 18));
@@ -519,6 +533,69 @@
     } else {
       targetPanelH = computeAwakeTargetHeight();
     }
+  }
+
+  function handleBlockAction(act) {
+    if (!act || !act.type) return;
+    sendToHost({
+      action: "executeBlockAction",
+      type: act.type,
+      target: act.target || "",
+      payload: act.payload || ""
+    });
+  }
+
+  function handleSteerChip(chip) {
+    if (!chip) return;
+    sendToHost({
+      action: "steerGuidance",
+      direction: chip.direction || "",
+      prompt: chip.prompt || chip.label || ""
+    });
+  }
+
+  function syncFocusViewMode() {
+    const hasSurface = Boolean(appState.activeFocusSurface && Array.isArray(appState.activeFocusSurface.blocks) && appState.activeFocusSurface.blocks.length > 0);
+    if (!hasSurface) focusViewActive = false;
+    if (btnToggleFocusView) {
+      btnToggleFocusView.classList.toggle("visible", hasSurface);
+      btnToggleFocusView.classList.toggle("is-active", hasSurface && focusViewActive);
+    }
+    if (focusToggleLabel) {
+      focusToggleLabel.textContent = focusViewActive ? "切回对话" : "聚焦卡片";
+    }
+    gatePanel.classList.toggle("is-focus-mode", hasSurface && focusViewActive);
+  }
+
+  function renderFocusSurface() {
+    syncFocusViewMode();
+    if (!focusSurface || !window.HelixBlocks) return;
+    const surf = appState.activeFocusSurface;
+    if (!surf || !Array.isArray(surf.blocks) || surf.blocks.length === 0) {
+      focusSurface.innerHTML = "";
+      return;
+    }
+    window.HelixBlocks.renderSurface(focusSurface, surf, {
+      compact: false,
+      inline: false,
+      showHeader: true,
+      onToggleCheck: (itemId) => {
+        sendToHost({ action: "toggleChecklistItem", itemId });
+      },
+      onAction: handleBlockAction,
+      onSteer: handleSteerChip,
+      onSwitchToChat: () => {
+        focusViewActive = false;
+        syncFocusViewMode();
+        renderMessages();
+        updateTargetHeight();
+        scrollToBottom();
+      },
+      onClose: () => {
+        focusViewActive = false;
+        sendToHost({ action: "closeFocusSurface" });
+      }
+    });
   }
 
   function requestWake(targetMode = "input", prefill = "") {
@@ -550,13 +627,14 @@
     if (mode === "chat") {
       gatePanel.classList.add("is-chat");
       updateSessionHeader();
+      renderFocusSurface();
       renderMessages();
       requestAnimationFrame(() => {
         gatePanel.classList.add("chat-visible");
-        scrollToBottom();
+        if (!focusViewActive) scrollToBottom();
       });
     } else {
-      gatePanel.classList.remove("is-chat", "chat-visible");
+      gatePanel.classList.remove("is-chat", "chat-visible", "is-focus-mode");
     }
     renderHandoffReturnBar();
     renderSenseWhisper();
@@ -582,7 +660,7 @@
     plusUrlRow.classList.remove("open");
     btnPlus.classList.remove("active");
     inlineDrawer.classList.remove("open");
-    gatePanel.classList.remove("chat-visible", "ui-visible");
+    gatePanel.classList.remove("chat-visible", "ui-visible", "is-focus-mode");
     mode = "idle";
     renderHandoffReturnBar();
     renderSenseWhisper();
@@ -673,13 +751,29 @@
       (isLastAssistant && !appState.isStreaming ? `<button class="msg-act-btn" data-regen="1">重新生成</button>` : "") +
       `</div>`;
 
-    const badgeHtml = m.contextBadge ? `<span class="msg-badge">${HelixMarkdown.escapeHtml(m.contextBadge)}</span>` : "";
+    const cleanBadge = (m.contextBadge || "").replace(/\s*·\s*\d+\s*\/\s*\d+\s*tok\b/gi, "").trim();
+    const badgeHtml = cleanBadge ? `<span class="msg-badge">${HelixMarkdown.escapeHtml(cleanBadge)}</span>` : "";
+    const surfaceSlot = m.surface ? `<div class="msg-surface-host"></div>` : "";
 
     return avatarHtml +
       `<div class="msg-col">` +
-      `<div class="bubble">${quoteHtml}${attsHtml}${bodyHtml}${interruptedHtml}</div>` +
+      `<div class="bubble">${quoteHtml}${attsHtml}${bodyHtml}${interruptedHtml}${surfaceSlot}</div>` +
       `<div class="msg-meta">${badgeHtml}${actionsHtml}</div>` +
       `</div>`;
+  }
+
+  function hydrateInlineSurface(row, m) {
+    if (!m.surface || !window.HelixBlocks) return;
+    const host = row.querySelector(".msg-surface-host");
+    if (!host) return;
+    window.HelixBlocks.renderSurface(host, m.surface, {
+      compact: true,
+      inline: true,
+      showHeader: false,
+      onToggleCheck: (itemId) => sendToHost({ action: "toggleChecklistItem", itemId }),
+      onAction: handleBlockAction,
+      onSteer: handleSteerChip
+    });
   }
 
   function renderMessages() {
@@ -690,7 +784,7 @@
         chatStream.innerHTML =
           `<div class="chat-empty">` +
           `<div class="chat-empty-title">你好，我是 Helix</div>` +
-          `<div class="chat-empty-sub">直接说出你的意图（如“我要开发下一代了”），或拖拽文件、截图、网页进来</div>` +
+          `<div class="chat-empty-sub">直接说出你的想法，我可以帮你动手打开资源、搜电脑里遗忘的笔记，或生成可勾选的聚焦卡片</div>` +
           `</div>`;
       }
       return;
@@ -708,7 +802,8 @@
       const isUser = m.role === "user";
       const isLastAssistant = !isUser && idx === msgs.length - 1;
       let row = chatStream.querySelector(`[data-msg-id="${CSS.escape(m.id)}"]`);
-      const nextSignature = `${m.content || ""}|${m.interrupted ? 1 : 0}|${isLastAssistant && appState.isStreaming ? 1 : 0}|${isLastAssistant ? 1 : 0}`;
+      const surfaceSig = m.surface ? JSON.stringify(m.surface).length : 0;
+      const nextSignature = `${m.content || ""}|${m.interrupted ? 1 : 0}|${isLastAssistant && appState.isStreaming ? 1 : 0}|${isLastAssistant ? 1 : 0}|${surfaceSig}`;
 
       if (!row) {
         row = document.createElement("div");
@@ -719,9 +814,11 @@
         row.dataset.sig = nextSignature;
         row.innerHTML = buildMessageInnerHtml(m, isLastAssistant);
         chatStream.appendChild(row);
+        hydrateInlineSurface(row, m);
       } else if (row.dataset.sig !== nextSignature) {
         row.dataset.sig = nextSignature;
         row.innerHTML = buildMessageInnerHtml(m, isLastAssistant);
+        hydrateInlineSurface(row, m);
       }
     });
   }
@@ -1243,6 +1340,17 @@
   });
 
   // Incoming Host Messages
+  if (btnToggleFocusView) {
+    btnToggleFocusView.addEventListener("click", () => {
+      if (!appState.activeFocusSurface) return;
+      focusViewActive = !focusViewActive;
+      renderFocusSurface();
+      if (!focusViewActive) renderMessages();
+      updateTargetHeight();
+      if (!focusViewActive) scrollToBottom();
+    });
+  }
+
   function onHostMessage(msg) {
     if (!msg || !msg.type) return;
     switch (msg.type) {
@@ -1257,6 +1365,7 @@
         updateSessionHeader();
         renderHandoffReturnBar();
         renderSenseWhisper();
+        renderFocusSurface();
         if (msg.payload && msg.payload.runtime) {
           applyAuthoritativeRuntime(msg.payload.runtime, msg.payload.visual);
         }
@@ -1274,6 +1383,18 @@
         }
         break;
       }
+
+      case "focusSurfaceUpdated":
+        appState.activeFocusSurface = msg.surface || null;
+        if (msg.autoFocus && appState.activeFocusSurface) {
+          focusViewActive = true;
+          if (mode !== "chat") enterAwakeMode("chat");
+        } else if (!appState.activeFocusSurface) {
+          focusViewActive = false;
+        }
+        renderFocusSurface();
+        if (mode !== "idle") updateTargetHeight();
+        break;
 
       case "deepSenseUpdated":
         appState.deepSense = msg.deepSense || null;
@@ -1343,6 +1464,8 @@
           if (cur) cur.title = msg.sessionTitle;
           updateSessionHeader();
         }
+        focusViewActive = false;
+        syncFocusViewMode();
         appState.messages.push(msg.userMessage, msg.assistantMessage);
         appState.isStreaming = true;
         updateSendButtonIcon();
@@ -1370,12 +1493,18 @@
         if (target) {
           target.content = msg.fullText;
           target.interrupted = Boolean(msg.interrupted);
+          if (msg.surface) target.surface = msg.surface;
         }
         appState.isStreaming = false;
         updateSendButtonIcon();
+        if (msg.autoFocusSurface && msg.focusSurface) {
+          appState.activeFocusSurface = msg.focusSurface;
+          focusViewActive = true;
+          renderFocusSurface();
+        }
         renderMessages();
         updateTargetHeight();
-        scrollToBottom();
+        if (!focusViewActive) scrollToBottom();
         break;
       }
     }
@@ -1830,8 +1959,8 @@
   // Standalone Demo Host (browser preview)
   const demoMessagesBySession = {
     "s-demo-1": [
-      { id: "dm-1", sessionId: "s-demo-1", role: "user", content: "帮我理清皮质脊髓侧束的交叉位置", contextBadge: "T1 感知" },
-      { id: "dm-2", sessionId: "s-demo-1", role: "assistant", content: "**皮质脊髓侧束**（占下行纤维 80%–85%）在延髓下端的**锥体交叉**处交叉至对侧，随后沿脊髓外侧索下行。\n\n- 临床记忆要点：一侧内囊或锥体交叉以上受损 → 对侧肢体硬瘫；脊髓半切受损 → 同侧损伤平面以下硬瘫。", contextBadge: "事情 · Helix 下一代开发 · 520/3200 tok" }
+      { id: "dm-1", sessionId: "s-demo-1", role: "user", content: "帮我理清皮质脊髓侧束的交叉位置", contextBadge: "T1 · Chrome" },
+      { id: "dm-2", sessionId: "s-demo-1", role: "assistant", content: "**皮质脊髓侧束**（占下行纤维 80%–85%）在延髓下端的**锥体交叉**处交叉至对侧，随后沿脊髓外侧索下行。\n\n- 临床记忆要点：一侧内囊或锥体交叉以上受损 → 对侧肢体硬瘫；脊髓半切受损 → 同侧损伤平面以下硬瘫。", contextBadge: "T1 · Chrome" }
     ],
     "s-demo-2": []
   };
@@ -1959,18 +2088,155 @@
       onHostMessage({ type: "state", payload: { pendingHandoffReturn: null } });
       return;
     }
+    if (payload.action === "toggleChecklistItem") {
+      const surf = appState.activeFocusSurface;
+      if (surf && Array.isArray(surf.blocks)) {
+        surf.blocks.forEach((b) => {
+          if (Array.isArray(b.items)) {
+            const it = b.items.find((x) => x.id === payload.itemId);
+            if (it) it.done = !it.done;
+          }
+        });
+        onHostMessage({ type: "focusSurfaceUpdated", surface: surf, autoFocus: false });
+      }
+      return;
+    }
+    if (payload.action === "closeFocusSurface") {
+      appState.activeFocusSurface = null;
+      onHostMessage({ type: "focusSurfaceUpdated", surface: null, autoFocus: false });
+      return;
+    }
+    if (payload.action === "executeBlockAction") {
+      if (payload.type === "handoff_resource") {
+        handleDemoHost({ action: "executeHandoff", resourceId: payload.target || "r-gemini", query: payload.payload || "深度讨论" });
+      } else if (payload.type === "open_resource" || payload.type === "open_url") {
+        onHostMessage({ type: "actionExecuted", text: `✓ 已打开资源并校验：${payload.target || "目标资源"}`, collapse: false });
+      } else if (payload.type === "send_prompt" && payload.payload) {
+        handleDemoHost({ action: "submitInput", text: payload.payload, attachments: [], forceAi: true });
+      }
+      return;
+    }
+    if (payload.action === "steerGuidance") {
+      const dir = payload.direction || "";
+      if (dir === "simpler") {
+        const compactSurf = {
+          title: "10 分钟极简细胞生物学轻启动卡",
+          subtitle: "已按你的双向引导自动降重 · 仅保留最省力的 2 步",
+          mode: "focus",
+          category: "plan",
+          blocks: [
+            {
+              kind: "checklist",
+              heading: "极速 10 分钟清单",
+              items: [
+                { id: "s1", text: "3 分钟只看 1 张线粒体双层膜结构图", note: "跳过细枝末节，先建空间直觉", done: false },
+                { id: "s2", text: "7 分钟带背景去 Gemini 追问 1 个核心问题（TOM/TIM 跨膜转运）", note: "把最难的机制交给强工具拆透", done: false, action: { label: "带背景去 Gemini", type: "handoff_resource", target: "r-gemini", payload: "10 分钟极简拆解线粒体 TOM/TIM 蛋白跨膜转运", style: "primary" } }
+              ]
+            },
+            {
+              kind: "resources",
+              heading: "顺手捞出的本机沉淀资料",
+              resources: [
+                { id: "r-cellbio-pdf", title: "细胞生物学_第5章_线粒体笔记.pdf", pathOrUrl: "C:\\Users\\Student\\Documents\\细胞生物学_第5章_线粒体笔记.pdf", badge: "已沉淀 14 天", reason: "自动从 Documents 发现 · 无需手动登记", isForgotten: true, primaryAction: { label: "打开", type: "open_resource", target: "细胞生物学_第5章_线粒体笔记.pdf", style: "primary" } }
+              ]
+            }
+          ],
+          steeringChips: [
+            { label: "再挖深分子机制", direction: "deeper", prompt: "再展开更深入的呼吸链偶联机制" },
+            { label: "我来复述，你挑刺", direction: "user_lead", prompt: "我用自己的话复述，你来挑漏洞" }
+          ]
+        };
+        appState.activeFocusSurface = compactSurf;
+        onHostMessage({ type: "focusSurfaceUpdated", surface: compactSurf, autoFocus: true });
+        showToast("已按你的方向调整为 10 分钟极简版");
+      } else {
+        handleDemoHost({ action: "submitInput", text: payload.prompt || "继续深入", attachments: [], forceAi: true });
+      }
+      return;
+    }
     if (payload.action === "submitInput") {
       const q = payload.text || "";
+      // Conversational open (fixes "对，你应该打开gemini" bug!)
+      if (!payload.forceAi && /(?:应该|帮我|给我|请|直接|顺便)?\s*(?:打开|启动)\s*gemini/i.test(q)) {
+        applyAuthoritativeRuntime({
+          ...runtimeState,
+          phase: "success",
+          action: { status: "succeeded", label: "打开资源 · Gemini", currentStep: 2, totalSteps: 2, progress: 1.0, verificationSummary: "已通过授权资源目录发起打开" },
+          revision: runtimeState.revision + 1,
+          updatedAtUtc: new Date().toISOString(),
+          source: "action_executor"
+        });
+        onHostMessage({ type: "actionExecuted", text: "✓ 已直接打开 Gemini（通过已授权资源目录执行）", collapse: false });
+        return;
+      }
+      if (q.includes("复习方案") || q.includes("运行方案") || q.includes("TodoList") || q.includes("计划")) {
+        const sid = appState.activeSessionId;
+        const curSess = appState.sessions.find((s) => s.id === sid);
+        const uMsg = { id: "u-" + Date.now(), sessionId: sid, role: "user", content: q, attachments: payload.attachments || [] };
+        const todoSurf = {
+          title: "今晚 25 分钟细胞生物学轻启动方案",
+          subtitle: "自动切入聚焦 TodoList 卡片 · 不再挂着长串对话",
+          mode: "focus",
+          category: "plan",
+          blocks: [
+            {
+              kind: "checklist",
+              heading: "最小阻力推进清单",
+              items: [
+                { id: "c1", text: "5 分钟翻出你电脑里沉淀 14 天的第 5 章线粒体笔记", note: "Helix 已自动在 Documents 中发现该 PDF", done: false, action: { label: "打开笔记 PDF", type: "open_resource", target: "细胞生物学_第5章_线粒体笔记.pdf", style: "secondary" } },
+                { id: "c2", text: "12 分钟带核心问题去 Gemini 深聊氧化磷酸化偶联机制", note: "充分利用你已有的 Gemini 工具", done: false, action: { label: "带背景去 Gemini", type: "handoff_resource", target: "r-gemini", payload: "请用机制+临床类比带我拆透线粒体氧化磷酸化偶联机制", style: "primary" } },
+                { id: "c3", text: "5 分钟回到 Helix 用 2 道快测检验是否真正内化", note: "防假装学会，完成即收工", done: false }
+              ]
+            },
+            {
+              kind: "resources",
+              heading: "本机遗忘资料 & 为你定制的新资源",
+              resources: [
+                { id: "r-cellbio-pdf", title: "细胞生物学_第5章_线粒体笔记.pdf", badge: "已沉淀 14 天", reason: "自动扫描自本机 Documents 目录", isForgotten: true, primaryAction: { label: "打开", type: "open_resource", target: "细胞生物学_第5章_线粒体笔记.pdf", style: "primary" } },
+                { id: "r-alberts", title: "NCBI Bookshelf · Molecular Biology of the Cell", badge: "为你定制新资源", reason: "Alberts 细胞生物学经典权威免费在线检索版", isNewDiscovery: true, primaryAction: { label: "查阅", type: "open_url", target: "https://www.ncbi.nlm.nih.gov/books/NBK21054/", style: "secondary" } }
+              ]
+            }
+          ],
+          steeringChips: [
+            { label: "太重了 · 压缩成 10 分钟版", direction: "simpler", prompt: "压缩成 10 分钟极简版" },
+            { label: "举个临床病例", direction: "clinical", prompt: "结合临床线粒体病 MELAS 举个例子" },
+            { label: "我来讲，你挑刺", direction: "user_lead", prompt: "我先讲我的理解，你帮我挑刺" }
+          ]
+        };
+        const aMsg = {
+          id: "a-" + Date.now(),
+          sessionId: sid,
+          role: "assistant",
+          content: "已为你生成专属 **TodoList 聚焦卡片**，并顺手从电脑里翻出了沉淀 14 天的线粒体笔记。你可以直接按步勾选推进，随时点顶部切换完整对话。",
+          contextBadge: "T1 · Chrome",
+          surface: { title: "执行回执", blocks: [{ kind: "status", heading: "已自动切入聚焦卡片", body: "勾选进度会自动保存，不会丢失。", tone: "success" }] }
+        };
+        onHostMessage({ type: "chatStarted", sessionId: sid, sessionTitle: curSess?.title, userMessage: uMsg, assistantMessage: aMsg });
+        setTimeout(() => {
+          if (!demoMessagesBySession[sid]) demoMessagesBySession[sid] = [];
+          demoMessagesBySession[sid].push(uMsg, aMsg);
+          onHostMessage({
+            type: "chatFinished",
+            id: aMsg.id,
+            success: true,
+            fullText: aMsg.content,
+            surface: aMsg.surface,
+            autoFocusSurface: true,
+            focusSurface: todoSurf
+          });
+        }, 120);
+        return;
+      }
       if (!payload.forceAi && (q.includes("深入讨论") || q.includes("深度讨论") || q.includes("Gemini") || q.includes("整理教材") || q.includes("NotebookLM"))) {
         const isNlm = q.includes("整理") || q.includes("NotebookLM");
         const recs = isNlm
           ? [
-              { resourceId: "r-nlm", resourceTitle: "NotebookLM", stage: "organize", stageLabel: "资料归纳与沉淀", strengths: ["教材梳理", "多文档问答", "复习卡片"], reason: "NotebookLM 更擅长「教材梳理 · 多文档问答 · 复习卡片」，比在小浮窗硬聊效果更好", contextSummary: "事情：神经系统解剖复习 + 选中文本(42字) + 当前网页 + 你的当前问题" },
-              { resourceId: "r-gemini", resourceTitle: "Gemini", stage: "understand", stageLabel: "深度理解讨论", strengths: ["深度讨论", "联网调研", "长文理解"], reason: "Gemini 更擅长「深度讨论 · 联网调研 · 长文理解」", contextSummary: "事情：神经系统解剖复习 + 你的当前问题" }
+              { resourceId: "r-nlm", resourceTitle: "NotebookLM", stage: "organize", stageLabel: "资料归纳与沉淀", strengths: ["教材梳理", "多文档问答", "复习卡片"], reason: "NotebookLM 更擅长「教材梳理 · 多文档问答 · 复习卡片」，比在小浮窗硬聊效果更好", contextSummary: "当前窗口：细胞生物学 · 选中文本(38字) + 你的当前问题" },
+              { resourceId: "r-gemini", resourceTitle: "Gemini", stage: "understand", stageLabel: "深度理解讨论", strengths: ["深度讨论", "联网调研", "长文理解"], reason: "Gemini 更擅长「深度讨论 · 联网调研 · 长文理解」", contextSummary: "当前窗口：细胞生物学 + 你的当前问题" }
             ]
           : [
-              { resourceId: "r-gemini", resourceTitle: "Gemini", stage: "understand", stageLabel: "深度理解讨论", strengths: ["深度讨论", "联网调研", "长文理解"], reason: "Gemini 更擅长「深度讨论 · 联网调研 · 长文理解」，比在小浮窗硬聊效果更好、且直接复用你已有资源", contextSummary: "事情：神经系统解剖复习 + 选中文本(42字) + 当前网页 + 你的当前问题" },
-              { resourceId: "r-nlm", resourceTitle: "NotebookLM", stage: "organize", stageLabel: "资料归纳与沉淀", strengths: ["教材梳理", "多文档问答", "复习卡片"], reason: "NotebookLM 更擅长围绕整本教材与课程资料做系统梳理", contextSummary: "事情：神经系统解剖复习 + 选中文本(42字) + 你的当前问题" }
+              { resourceId: "r-gemini", resourceTitle: "Gemini", stage: "understand", stageLabel: "深度理解讨论", strengths: ["深度讨论", "联网调研", "长文理解"], reason: "Gemini 更擅长「深度讨论 · 联网调研 · 长文理解」，比在小浮窗硬聊效果更好、且直接复用你已有资源", contextSummary: "当前窗口：细胞生物学 · 选中文本(38字) + 你的当前问题" },
+              { resourceId: "r-nlm", resourceTitle: "NotebookLM", stage: "organize", stageLabel: "资料归纳与沉淀", strengths: ["教材梳理", "多文档问答", "复习卡片"], reason: "NotebookLM 更擅长围绕整本教材与课程资料做系统梳理", contextSummary: "当前窗口：细胞生物学 · 选中文本(38字) + 你的当前问题" }
             ];
         onHostMessage({
           type: "inlineAction",
@@ -1978,7 +2244,7 @@
           headline: "这件事更适合交给你的专属工具来深度处理（Helix 已备好上下文）",
           query: q,
           stage: recs[0].stage,
-          matterTitle: "神经系统解剖复习",
+          matterTitle: "当前学习",
           recommendations: recs
         });
         return;
@@ -2034,24 +2300,23 @@
       }
       const sid = appState.activeSessionId;
       const curSess = appState.sessions.find((s) => s.id === sid);
-      if (curSess && curSess.title === "新对话" && q.length > 0) {
+      if (curSess && curSess.title === "新对话" && q.length > 0 && !/^(你好|您好|hi|hello|在吗)[!！。.？?]*$/i.test(q)) {
         curSess.title = q.slice(0, 18);
       }
-      const senseBadge = payload.excludeAmbientSense ? "已暂停感知" : (appState.deepSense ? `T${appState.deepSense.tier} 深度感知` : "受控上下文");
+      const senseBadge = payload.excludeAmbientSense ? "" : (appState.deepSense ? `T${appState.deepSense.tier} · ${appState.deepSense.appName}` : "");
       const uMsg = { id: "u-" + Date.now(), sessionId: sid, role: "user", content: q, attachments: payload.attachments || [], quotedText: payload.quotedText };
-      const aMsg = { id: "a-" + Date.now(), sessionId: sid, role: "assistant", content: "", contextBadge: `${senseBadge} · 642/3200 tok` };
+      const aMsg = { id: "a-" + Date.now(), sessionId: sid, role: "assistant", content: "", contextBadge: senseBadge || null };
       applyAuthoritativeRuntime({
         ...runtimeState,
         phase: "thinking",
         context: {
-          usedTokens: 642,
+          usedTokens: 580,
           budgetTokens: 3200,
-          memoryCount: 2,
+          memoryCount: 1,
           historyTurnsIncluded: 2,
-          historyTurnsTotal: 4,
+          historyTurnsTotal: 2,
           sources: [
-            { kind: "matter", label: "事情 · Helix 下一代开发", tokens: 290, source: "matter:matter-helix-next" },
-            { kind: "memory", label: "检索记忆 (2 条)", tokens: 120, source: "strand_memory" }
+            { kind: "perception", label: "Sense 感知 (Chrome)", tokens: 90, source: "pulse_prewake" }
           ]
         },
         revision: runtimeState.revision + 1,
@@ -2060,8 +2325,8 @@
       });
       onHostMessage({ type: "chatStarted", sessionId: sid, sessionTitle: curSess?.title, userMessage: uMsg, assistantMessage: aMsg });
       const sample = payload.excludeAmbientSense
-        ? `已尊重你的设置，**本轮未附带任何应用/屏幕感知**，仅基于你的输入和当前独立对话回答。\n\n- 你随时可点击顶部标题旁的 **✎** 修改对话标题，或点 **▾** 切换/新建独立对话。`
-        : `已通过 **${senseBadge}** 与 **当前独立对话受控上下文（642 / 3200 tokens）** 理解你在看的内容。\n\n- 输入「深入讨论一下…」体验一键上下文接力到 Gemini\n- 点顶部 **▾** 切换独立会话，点 **✎** 随时改标题`;
+        ? `已尊重你的设置，**本轮未附带任何应用/屏幕感知**，仅基于你的输入和当前独立对话回答。`
+        : `收到！可以试着输入 **「给我一个今晚细胞生物学复习方案」** 体验自动切入可勾选 TodoList 聚焦卡片，或直接说 **「对，你应该打开gemini」** 体验真实动手执行。`;
       let pos = 0;
       const iv = setInterval(() => {
         const step = sample.slice(pos, pos + 6);
@@ -2084,7 +2349,7 @@
           });
           onHostMessage({ type: "chatFinished", id: aMsg.id, success: true, fullText: sample });
         }
-      }, 28);
+      }, 24);
     } else if (payload.action === "openSettings") {
       window.open("settings.html", "_blank");
     } else if (payload.action === "clearMessages") {

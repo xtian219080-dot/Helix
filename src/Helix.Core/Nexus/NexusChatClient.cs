@@ -2,6 +2,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Helix.Core.Blocks;
 using Helix.Core.Models;
 
 namespace Helix.Core.Nexus;
@@ -10,7 +11,8 @@ public sealed record ChatStreamResult(
     bool Success,
     string FullText,
     bool PartialPreserved,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    List<AgentToolCall>? ToolCalls = null);
 
 public sealed record ProactiveAiDecision(
     bool ShouldAsk,
@@ -19,7 +21,8 @@ public sealed record ProactiveAiDecision(
 
 /// <summary>
 /// Streaming OpenAI-compatible Chat Completions client with robust SSE delta parsing,
-/// multimodal image support, partial-response preservation on disconnect, and AI proactive assessment.
+/// controlled function tool-calling (with automatic graceful fallback), multimodal image support,
+/// partial-response preservation on disconnect, and AI proactive assessment.
 /// </summary>
 public sealed class NexusChatClient : IDisposable
 {
@@ -50,27 +53,34 @@ public sealed class NexusChatClient : IDisposable
         string userPrompt,
         IReadOnlyList<InputAttachment>? attachments,
         Action<string> onDelta,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool enableTools = false)
     {
         if (!IsValidEndpoint(endpoint))
             return new ChatStreamResult(false, "", false, "接口地址无效，请填写完整的 HTTPS 地址（或本地 http://127.0.0.1 地址）。");
         if (string.IsNullOrWhiteSpace(model))
             return new ChatStreamResult(false, "", false, "请先在「··· 设置中心 → 智能」中填写模型 ID。");
 
-        string payload = BuildChatRequestJson(model, systemPrompt, history, userPrompt, attachments, stream: true);
+        string payload = BuildChatRequestJson(model, systemPrompt, history, userPrompt, attachments, stream: true, enableTools: enableTools);
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint.Trim());
         req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
         if (!string.IsNullOrWhiteSpace(apiKey))
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        req.Headers.UserAgent.ParseAdd("Helix/0.15.0");
+        req.Headers.UserAgent.ParseAdd("Helix/0.19.0");
 
         var accumulated = new StringBuilder();
+        var toolCallBuffers = new Dictionary<int, (string Id, string Name, StringBuilder Args)>();
         try
         {
             using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!resp.IsSuccessStatusCode)
             {
+                // Graceful fallback: if an OpenAI-compatible proxy rejects `tools`, retry cleanly without `tools`
+                if (enableTools && (int)resp.StatusCode == 400)
+                {
+                    return await StreamChatAsync(endpoint, apiKey, model, systemPrompt, history, userPrompt, attachments, onDelta, ct, enableTools: false);
+                }
                 string errText = await ReadFriendlyHttpErrorAsync(resp, ct);
                 return new ChatStreamResult(false, "", false, errText);
             }
@@ -80,16 +90,17 @@ public sealed class NexusChatClient : IDisposable
 
             if (mediaType is not null && mediaType.ContainsIgnoreCase("application/json"))
             {
-                // Non-streaming JSON fallback
                 using var reader = new StreamReader(stream, Encoding.UTF8);
                 string body = await reader.ReadToEndAsync();
                 string? content = ExtractNonStreamContent(body);
+                var nonStreamTools = ExtractNonStreamToolCalls(body);
                 if (!string.IsNullOrEmpty(content))
                 {
                     accumulated.Append(content);
                     onDelta(content);
-                    return new ChatStreamResult(true, accumulated.ToString(), false, null);
                 }
+                if (accumulated.Length > 0 || nonStreamTools.Count > 0)
+                    return new ChatStreamResult(true, accumulated.ToString(), false, null, nonStreamTools);
                 return new ChatStreamResult(false, "", false, "接口未返回有效文本内容，请检查模型兼容性。");
             }
 
@@ -100,7 +111,6 @@ public sealed class NexusChatClient : IDisposable
                 ct.ThrowIfCancellationRequested();
                 if (line.Length == 0 || line.StartsWith(":")) continue;
 
-                // Handle servers that return raw JSON without SSE "data:" prefix
                 if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && line.TrimStart().StartsWith("{"))
                 {
                     string? full = ExtractNonStreamContent(line);
@@ -109,6 +119,7 @@ public sealed class NexusChatClient : IDisposable
                         accumulated.Append(full);
                         onDelta(full);
                     }
+                    AccumulateSseToolCalls(line, toolCallBuffers);
                     continue;
                 }
 
@@ -123,12 +134,14 @@ public sealed class NexusChatClient : IDisposable
                     accumulated.Append(delta);
                     onDelta(delta);
                 }
+                AccumulateSseToolCalls(data, toolCallBuffers);
             }
 
-            if (accumulated.Length == 0)
+            var finalizedTools = FinalizeToolCalls(toolCallBuffers);
+            if (accumulated.Length == 0 && finalizedTools.Count == 0)
                 return new ChatStreamResult(false, "", false, "模型未返回文字内容，请检查接口与模型 ID。");
 
-            return new ChatStreamResult(true, accumulated.ToString(), false, null);
+            return new ChatStreamResult(true, accumulated.ToString(), false, null, finalizedTools);
         }
         catch (OperationCanceledException)
         {
@@ -245,7 +258,8 @@ public sealed class NexusChatClient : IDisposable
         IReadOnlyList<StrandMessage> history,
         string userPrompt,
         IReadOnlyList<InputAttachment>? attachments,
-        bool stream)
+        bool stream,
+        bool enableTools = false)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -311,9 +325,158 @@ public sealed class NexusChatClient : IDisposable
             w.WriteEndObject();
 
             w.WriteEndArray();
+
+            if (enableTools)
+            {
+                WriteControlledToolsSchema(w);
+            }
+
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static void WriteControlledToolsSchema(Utf8JsonWriter w)
+    {
+        w.WritePropertyName("tools");
+        w.WriteStartArray();
+
+        // 1. open_resource
+        WriteToolDef(w, "open_resource",
+            "打开用户电脑里已发现/已授权的软件、本地文档或网页资源（如 Gemini、NotebookLM、PubMed、本地 PDF 教材等）。",
+            [("target", "string", "要打开的资源名称、别名或网址，如 Gemini / NotebookLM / 细胞生物学")],
+            ["target"]);
+
+        // 2. handoff_to_resource
+        WriteToolDef(w, "handoff_to_resource",
+            "将整理好的上下文提示词写入系统剪贴板并校验，然后打开用户拥有的外部强工具（如 Gemini、NotebookLM、ChatGPT、Antigravity、PubMed）继续深度处理。",
+            [("target", "string", "目标工具名称，如 Gemini / NotebookLM / Antigravity"),
+             ("prompt", "string", "要带去目标工具的清晰上下文提示词")],
+            ["target", "prompt"]);
+
+        // 3. search_local_resources
+        WriteToolDef(w, "search_local_resources",
+            "在用户整台电脑的已索引文档、课件、笔记、软件和浏览器书签中搜索相关资源（并标出超过 7 天未打开的遗忘资料），以资源聚焦卡片形式呈现给用户。",
+            [("keyword", "string", "检索关键词，如 细胞生物学 / 解剖 / PDF / 作业")],
+            ["keyword"]);
+
+        // 4. show_focus_surface
+        WriteToolDef(w, "show_focus_surface",
+            "按需切出一张专属聚焦卡片（如可勾选 TodoList 执行方案、概念对比表、自测钩子题或资源推荐卡），让用户专注推进而无需一直挂着长对话。",
+            [("surface_json", "string", "符合 Helix AdaptiveSurface 协议的紧凑 JSON 字符串，包含 title, subtitle, mode='focus', blocks(kind=summary|checklist|resources|compare|choice|keypoints|status)")],
+            ["surface_json"]);
+
+        w.WriteEndArray();
+        w.WriteString("tool_choice", "auto");
+    }
+
+    private static void WriteToolDef(
+        Utf8JsonWriter w,
+        string name,
+        string description,
+        (string Key, string Type, string Desc)[] props,
+        string[] required)
+    {
+        w.WriteStartObject();
+        w.WriteString("type", "function");
+        w.WritePropertyName("function");
+        w.WriteStartObject();
+        w.WriteString("name", name);
+        w.WriteString("description", description);
+        w.WritePropertyName("parameters");
+        w.WriteStartObject();
+        w.WriteString("type", "object");
+        w.WritePropertyName("properties");
+        w.WriteStartObject();
+        foreach (var (key, type, desc) in props)
+        {
+            w.WritePropertyName(key);
+            w.WriteStartObject();
+            w.WriteString("type", type);
+            w.WriteString("description", desc);
+            w.WriteEndObject();
+        }
+        w.WriteEndObject();
+        w.WritePropertyName("required");
+        w.WriteStartArray();
+        foreach (string r in required) w.WriteStringValue(r);
+        w.WriteEndArray();
+        w.WriteEndObject();
+        w.WriteEndObject();
+        w.WriteEndObject();
+    }
+
+    public static void AccumulateSseToolCalls(string jsonData, Dictionary<int, (string Id, string Name, StringBuilder Args)> buffers)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonData);
+            if (!doc.RootElement.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
+                return;
+            var first = choices[0];
+            JsonElement tcArray = default;
+            if (first.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object &&
+                delta.TryGetProperty("tool_calls", out var dtc) && dtc.ValueKind == JsonValueKind.Array)
+            {
+                tcArray = dtc;
+            }
+            else if (first.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.Object &&
+                     msg.TryGetProperty("tool_calls", out var mtc) && mtc.ValueKind == JsonValueKind.Array)
+            {
+                tcArray = mtc;
+            }
+            else
+            {
+                return;
+            }
+
+            int fallbackIdx = 0;
+            foreach (var item in tcArray.EnumerateArray())
+            {
+                int idx = item.TryGetProperty("index", out var idxEl) && idxEl.ValueKind == JsonValueKind.Number
+                    ? idxEl.GetInt32()
+                    : fallbackIdx++;
+                if (!buffers.TryGetValue(idx, out var cur))
+                    cur = ("", "", new StringBuilder());
+
+                if (item.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(idEl.GetString()))
+                    cur.Id = idEl.GetString()!;
+
+                if (item.TryGetProperty("function", out var fn) && fn.ValueKind == JsonValueKind.Object)
+                {
+                    if (fn.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(nEl.GetString()))
+                        cur.Name = nEl.GetString()!;
+                    if (fn.TryGetProperty("arguments", out var aEl) && aEl.ValueKind == JsonValueKind.String)
+                        cur.Args.Append(aEl.GetString());
+                }
+
+                buffers[idx] = cur;
+            }
+        }
+        catch { }
+    }
+
+    public static List<AgentToolCall> ExtractNonStreamToolCalls(string jsonData)
+    {
+        var buffers = new Dictionary<int, (string Id, string Name, StringBuilder Args)>();
+        AccumulateSseToolCalls(jsonData, buffers);
+        return FinalizeToolCalls(buffers);
+    }
+
+    private static List<AgentToolCall> FinalizeToolCalls(Dictionary<int, (string Id, string Name, StringBuilder Args)> buffers)
+    {
+        var list = new List<AgentToolCall>();
+        foreach (var kv in buffers.OrderBy(k => k.Key))
+        {
+            if (string.IsNullOrWhiteSpace(kv.Value.Name)) continue;
+            list.Add(new AgentToolCall
+            {
+                Id = string.IsNullOrWhiteSpace(kv.Value.Id) ? Guid.NewGuid().ToString("N")[..8] : kv.Value.Id,
+                Name = kv.Value.Name.Trim(),
+                ArgumentsJson = kv.Value.Args.Length > 0 ? kv.Value.Args.ToString() : "{}"
+            });
+        }
+        return list;
     }
 
     public static string? ExtractSseDelta(string jsonData)

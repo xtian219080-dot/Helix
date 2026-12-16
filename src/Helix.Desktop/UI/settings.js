@@ -24,7 +24,7 @@
   let toastTimer = null;
 
   let state = {
-    version: "0.18.0",
+    version: "0.19.0",
     config: {
       autoStart: false,
       wakeHotkey: "Alt+Shift+H",
@@ -49,6 +49,9 @@
       focusProtection: true,
       focusPauseMs: 2500,
       aiProactiveEnabled: false,
+      cognitiveHooksEnabled: true,
+      autoIndexLocalDocs: true,
+      customScanFolders: [],
       offerWeights: [0, 0, 0],
       disabledOfferMask: 0,
       excludedApps: ["TextInputHost.exe", "SearchHost.exe"],
@@ -68,10 +71,11 @@
       { name: "本地 Ollama", endpoint: "http://127.0.0.1:11434/v1/chat/completions", suggestedModel: "qwen2.5:7b" }
     ],
     resources: [
-      { id: "r0", title: "Gemini", path: "https://gemini.google.com/", kind: "web", usageNote: "深度概念讨论与联网调研", strengths: ["深度讨论", "联网调研", "长文理解"], supportsContextHandoff: true, ownedOrAvailable: true, shareWithAi: true, tags: ["学习", "开发"], aliases: [] },
-      { id: "r1", title: "NotebookLM", path: "https://notebooklm.google.com/", kind: "web", usageNote: "医学教材整理与问答", strengths: ["教材梳理", "多文档问答", "复习卡片"], supportsContextHandoff: true, ownedOrAvailable: true, shareWithAi: true, tags: ["医学学习"], aliases: [] },
-      { id: "r2", title: "PubMed", path: "https://pubmed.ncbi.nlm.nih.gov/", kind: "web", usageNote: "医学文献检索", strengths: ["生物医学文献检索", "临床循证"], supportsContextHandoff: true, ownedOrAvailable: true, shareWithAi: true, tags: ["医学学习"], aliases: [] },
-      { id: "r3", title: "QQ", path: "C:\\Program Files\\Tencent\\QQNT\\QQ.exe", kind: "app", usageNote: "即时通讯", strengths: [], supportsContextHandoff: false, ownedOrAvailable: true, shareWithAi: true, tags: [], aliases: ["qq"] }
+      { id: "r0", title: "Gemini", path: "https://gemini.google.com/", kind: "web", sourceOrigin: "preset", usageNote: "深度概念讨论与联网调研", strengths: ["深度讨论", "联网调研", "长文理解"], supportsContextHandoff: true, ownedOrAvailable: true, shareWithAi: true, tags: ["学习", "开发"], aliases: [] },
+      { id: "r1", title: "NotebookLM", path: "https://notebooklm.google.com/", kind: "web", sourceOrigin: "preset", usageNote: "医学教材整理与问答", strengths: ["教材梳理", "多文档问答", "复习卡片"], supportsContextHandoff: true, ownedOrAvailable: true, shareWithAi: true, tags: ["医学学习"], aliases: [] },
+      { id: "r2", title: "PubMed", path: "https://pubmed.ncbi.nlm.nih.gov/", kind: "web", sourceOrigin: "preset", usageNote: "医学文献检索", strengths: ["生物医学文献检索", "临床循证"], supportsContextHandoff: true, ownedOrAvailable: true, shareWithAi: true, tags: ["医学学习"], aliases: [] },
+      { id: "r3", title: "细胞生物学_第5章_线粒体笔记.pdf", path: "C:\\Users\\Student\\Documents\\细胞生物学_第5章_线粒体笔记.pdf", kind: "file", sourceOrigin: "local_doc", lastModifiedUtc: new Date(Date.now() - 14 * 86400000).toISOString(), usageNote: "Documents · 自动索引学习文档", strengths: [], supportsContextHandoff: false, ownedOrAvailable: true, shareWithAi: true, tags: ["学习文档"], aliases: [] },
+      { id: "r4", title: "QQ", path: "C:\\Program Files\\Tencent\\QQNT\\QQ.exe", kind: "app", sourceOrigin: "app_scan", usageNote: "即时通讯", strengths: [], supportsContextHandoff: false, ownedOrAvailable: true, shareWithAi: true, tags: [], aliases: ["qq"] }
     ],
     handoffRecords: [
       { id: "ho-1", matterTitle: "Helix 下一代开发", resourceTitle: "Gemini", stage: "understand", intentSummary: "讨论资源协调与上下文接力闭环", status: "distilled", distilledTakeaway: "确立出站接力 + 轻回流沉淀到 Matter + 下一步工具引导模式", clipboardVerified: true }
@@ -291,10 +295,15 @@
             <div><div class="row-label">由 AI 自主判断是否值得主动介入</div><div class="row-desc">在候选时机到来时让 Nexus 评估并生成更自然的询问</div></div>
             ${renderSwitch("aiProactiveEnabled", c.aiProactiveEnabled)}
           </div>
+          <div class="setting-row">
+            <div><div class="row-label">主动认知钩子（降低 0→1 启动阻力）</div><div class="row-desc">在自然停顿时用 15 秒微问题、遗忘笔记或轻启动清单轻轻钩起学习动力，并支持一键展开聚焦与双向引导</div></div>
+            ${renderSwitch("cognitiveHooksEnabled", c.cognitiveHooksEnabled !== false)}
+          </div>
           <div class="btn-row" style="margin-top:12px;">
-            <button class="btn primary" data-preview-card="repetition_offer">预览：重复动作代办卡</button>
-            <button class="btn" data-preview-card="resource_bundle">预览：一键资源准备卡</button>
-            <button class="btn" data-preview-card="quick_choice">预览：复习选择题卡</button>
+            <button class="btn primary" data-preview-hook="curiosity_hook">预览：15秒细胞生物学微钩子</button>
+            <button class="btn" data-preview-hook="forgotten_resource_hook">预览：遗忘资料唤醒卡</button>
+            <button class="btn" data-preview-hook="study_plan_hook">预览：TodoList 轻启动方案卡</button>
+            <button class="btn" data-preview-card="repetition_offer">预览：重复动作代办卡</button>
             <button id="btnResetLearning" class="btn">重置自适应学习与冷却</button>
           </div>
         </div>
@@ -494,29 +503,46 @@
         (r.usageNote || "").toLowerCase().includes(resFilter.toLowerCase()) ||
         (r.strengths || []).join(" ").toLowerCase().includes(resFilter.toLowerCase())
       );
+      const customFolders = c.customScanFolders || [];
+      const nowMs = Date.now();
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>资源 · Link 全局资源能力库</h2>
-          <p>Helix 只会推荐你实际拥有的工具；为工具标注「擅长能力」与「可上下文接力」后，遇到复杂问题即可一键带背景转交</p>
+          <h2>资源 · Link 全机零配置资源库</h2>
+          <p>自动索引本机软件、Desktop/Documents/Downloads 学习文档（仅元数据，不读正文）与浏览器书签；主动捞出沉睡资料并为你定制新资源</p>
         </div>
         <div class="card">
-          <div class="btn-row" style="margin-bottom:12px;">
-            <input id="resSearch" class="input" style="flex:1;" value="${esc(resFilter)}" placeholder="搜索软件、网页、擅长能力或路径…" />
-            <button id="btnScanApps" class="btn primary">一键扫描本机应用</button>
+          <div class="setting-row" style="margin-bottom:10px;">
+            <div><div class="row-label">自动索引本机学习文档与浏览器书签</div><div class="row-desc">仅记录文件名、路径与修改时间，不上传正文，方便 Helix 随时帮你找回遗忘的教材/PPT/笔记</div></div>
+            ${renderSwitch("autoIndexLocalDocs", c.autoIndexLocalDocs !== false)}
           </div>
+          <div class="btn-row" style="margin-bottom:10px;">
+            <input id="resSearch" class="input" style="flex:1;" value="${esc(resFilter)}" placeholder="搜索软件、学习文档、书签、擅长能力或路径…" />
+            <button id="btnScanLocalDocs" class="btn primary">一键扫描全机软件 + 文档 + 书签</button>
+          </div>
+          <div class="btn-row" style="margin-bottom:10px;">
+            <input id="newScanFolder" class="input" style="flex:1;" placeholder="添加自定义资料文件夹（如 D:\\医学教材\\大一）" />
+            <button id="btnAddScanFolder" class="btn">添加扫描目录</button>
+          </div>
+          ${customFolders.length > 0 ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">${customFolders.map((f) => `<span class="kind-tag" style="display:inline-flex;align-items:center;gap:5px;">📁 ${esc(f)} <button style="border:none;background:none;color:#ffb4be;cursor:pointer;" data-rm-scan-folder="${esc(f)}">✕</button></span>`).join("")}</div>` : ""}
           <div class="btn-row" style="margin-bottom:6px;">
             <input id="newResTitle" class="input" style="width:136px;" placeholder="名称 (如 Gemini)" />
             <input id="newResPath" class="input" style="flex:1;" placeholder="应用路径、文件路径或 https:// 网址" />
             <input id="newResStrengths" class="input" style="width:176px;" placeholder="擅长 (深度讨论,调研)" />
-            <button id="btnAddRes" class="btn">添加</button>
+            <button id="btnAddRes" class="btn">手动添加</button>
           </div>
         </div>
         <div class="item-grid">
-          ${filtered.slice(0, 60).map((r) => `
+          ${filtered.slice(0, 60).map((r) => {
+            const daysOld = r.lastModifiedUtc ? Math.floor((nowMs - Date.parse(r.lastModifiedUtc)) / 86400000) : 0;
+            const isForgotten = r.kind === "file" && daysOld >= 7;
+            const originTag = r.sourceOrigin === "local_doc" ? "本机文档" : r.sourceOrigin === "bookmark" ? "浏览器书签" : "";
+            return `
             <div class="res-card">
               <div class="res-card-top">
                 <span class="res-name" title="${esc(r.title)}">${esc(r.title)}</span>
-                <div style="display:flex;gap:4px;align-items:center;">
+                <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+                  ${isForgotten ? `<span class="kind-tag" style="color:#ffd894;border-color:rgba(255,200,112,0.42);">已沉淀 ${daysOld} 天</span>` : ""}
+                  ${originTag ? `<span class="kind-tag">${originTag}</span>` : ""}
                   ${r.supportsContextHandoff ? `<span class="kind-tag" style="color:var(--digital);border-color:rgba(117,243,219,0.35);">可接力</span>` : ""}
                   <span class="kind-tag">${esc(r.kind === "app" ? "应用" : r.kind === "web" ? "网页" : r.kind === "folder" ? "文件夹" : "文件")}</span>
                 </div>
@@ -542,7 +568,8 @@
                   <button class="btn danger" style="padding:2px 8px;font-size:11px;" data-del-res="${esc(r.id)}">移除</button>
                 </div>
               </div>
-            </div>`).join("")}
+            </div>`;
+          }).join("")}
         </div>`;
     } else if (activeTab === "automation") {
       const pairs = state.pairRules || [];
@@ -638,16 +665,16 @@
       const runs = state.recentActionRuns || [];
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>关于 Helix v0.18</h2>
-          <p>个人资源协调与上下文接力层 · 轻事直答、重事引路、外派接力与回流沉淀闭环</p>
+          <h2>关于 Helix v0.19</h2>
+          <p>按需自适应交互 · 真实动手工具 · 全机零配置资源发现 · 主动认知钩子与人机双向引导</p>
         </div>
         <div class="card">
-          <div class="card-title">v0.18 核心升级</div>
+          <div class="card-title">v0.19 核心升级</div>
           <ul style="margin-left:18px;font-size:12.5px;color:var(--text-secondary);line-height:1.8;">
-            <li><strong>个人资源能力画像</strong>：只推荐你实际拥有的工具（Gemini / NotebookLM / ChatGPT / Antigravity / PubMed 等），清晰标注擅长场景与接力能力</li>
-            <li><strong>轻重分流 &amp; 一键上下文接力（Handoff）</strong>：小问题 Helix 直接答；深度探讨、教材梳理、文献检索自动打包当前 Matter 与感知上下文写入剪贴板（SHA-256 校验）并一键打开最合适工具，无需配高价 API 也能用</li>
-            <li><strong>轻回流沉淀 &amp; 下一步资源指导</strong>：从外部工具切回时轻声提示沉淀结论（支持剪贴板/选文归档或记一句），自动更新 Matter 并推荐下一个承接工具</li>
-            <li><strong>分级深度感知 + 多会话可改标题 + 零闪屏双螺旋</strong>：保留 Tier 1 UIA / Tier 2 按需视觉、Sense Whisper 透明排除条与 11 态双螺旋联动</li>
+            <li><strong>大模型真正拥有受控双手</strong>：支持口语化指令直达（如「对，你应该打开gemini」）以及受控工具调用（打开资源 / 上下文接力 / 检索本机文档 / 展示聚焦卡片），不再出现「没有打开工具」的割裂感</li>
+            <li><strong>7 块自适应积木 &amp; 聚焦卡片模式（Focus Surface）</strong>：运行方案自动切入可勾选 TodoList、遗忘资料、对比、快测等聚焦卡片，不再挂着长串聊天框，一键在「聚焦卡片 ↔ 对话」之间切换</li>
+            <li><strong>全机零配置资源发现 &amp; 遗忘资料唤醒</strong>：自动索引本机应用、Desktop/Documents/Downloads 学习文档（仅元数据，不读正文）与 Chrome/Edge 书签，主动翻出沉睡 7 天以上的有用资料并为你定制新资源</li>
+            <li><strong>主动认知钩子 &amp; 人机双向引导</strong>：L3 主动气泡与聚焦卡片共用 7 块引擎，支持 15 秒微问题热身降低 0→1 启动阻力，并可通过底部双向引导筹码让用户反向牵引 AI 深度与节奏</li>
           </ul>
         </div>
         <div class="card">
@@ -723,6 +750,9 @@
     }
 
     document.getElementById("btnPreviewOffer")?.addEventListener("click", () => send({ action: "previewOffer" }));
+    contentPane.querySelectorAll("[data-preview-hook]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "previewCognitiveHook", hookKind: el.dataset.previewHook }));
+    });
     contentPane.querySelectorAll("[data-preview-card]").forEach((el) => {
       el.addEventListener("click", () => send({ action: "previewDynamicCard", cardKind: el.dataset.previewCard }));
     });
@@ -813,6 +843,15 @@
 
     document.getElementById("resSearch")?.addEventListener("input", (e) => { resFilter = e.target.value; renderContent(); });
     document.getElementById("btnScanApps")?.addEventListener("click", () => send({ action: "scanApps" }));
+    document.getElementById("btnScanLocalDocs")?.addEventListener("click", () => send({ action: "scanLocalDocs" }));
+    document.getElementById("btnAddScanFolder")?.addEventListener("click", () => {
+      const folder = document.getElementById("newScanFolder")?.value?.trim() || "";
+      if (!folder) return;
+      send({ action: "addScanFolder", folder });
+    });
+    contentPane.querySelectorAll("[data-rm-scan-folder]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "removeScanFolder", folder: el.dataset.rmScanFolder }));
+    });
     document.getElementById("btnAddRes")?.addEventListener("click", () => {
       const title = document.getElementById("newResTitle").value.trim();
       const path = document.getElementById("newResPath").value.trim();
@@ -906,8 +945,17 @@
     else if (payload.action === "testApiConnection") {
       apiTestState = { ok: true, message: "演示模式：连接成功！模型返回 OK" };
       renderContent();
-    } else if (payload.action === "previewOffer") {
-      window.open("bubble.html", "_blank");
+    } else if (payload.action === "previewOffer" || payload.action === "previewCognitiveHook") {
+      showToast(`演示模式：已触发「${payload.hookKind || "主动钩子"}」气泡预览`);
+    } else if (payload.action === "scanLocalDocs") {
+      showToast("演示模式：全机扫描完成（已索引软件 + 学习文档 + 书签）");
+    } else if (payload.action === "addScanFolder" && payload.folder) {
+      state.config.customScanFolders = [...(state.config.customScanFolders || []), payload.folder];
+      renderContent();
+      showToast(`演示模式：已添加扫描目录 ${payload.folder}`);
+    } else if (payload.action === "removeScanFolder" && payload.folder) {
+      state.config.customScanFolders = (state.config.customScanFolders || []).filter((f) => f !== payload.folder);
+      renderContent();
     } else if (payload.action === "newSession") {
       const id = "s-" + Date.now();
       state.sessions.unshift({ id, title: "新对话", matterId: state.activeMatterId, preview: "", messageCount: 0, updatedAtUtc: new Date().toISOString() });

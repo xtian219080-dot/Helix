@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Helix.Core.Actions;
+using Helix.Core.Blocks;
 using Helix.Core.Context;
 using Helix.Core.Dispatch;
 using Helix.Core.Prime;
@@ -8,7 +9,7 @@ namespace Helix.Core.Models;
 
 public sealed class HelixState
 {
-    public string Version { get; set; } = "0.18.0";
+    public string Version { get; set; } = "0.19.0";
     public HelixConfig Config { get; set; } = new();
     public List<LinkResource> Resources { get; set; } = new();
     public List<StrandSession> Sessions { get; set; } = new();
@@ -19,6 +20,7 @@ public sealed class HelixState
     public List<ScenePrepRule> SceneRules { get; set; } = new();
     public List<HelixMatter> Matters { get; set; } = new();
     public string? ActiveMatterId { get; set; }
+    public AdaptiveSurface? ActiveFocusSurface { get; set; }
     public List<ContextSnapshot> RecentContextSnapshots { get; set; } = new();
     public List<ActionRun> RecentActionRuns { get; set; } = new();
     public List<HandoffRecord> HandoffRecords { get; set; } = new();
@@ -59,6 +61,7 @@ public sealed class HelixConfig
     public bool WindowTitleEnabled { get; set; } = false;
     public bool DeepSenseUiaEnabled { get; set; } = true; // Tier 1: on-wake UIA URL/selection/excerpt
     public bool DeepSenseVisionEnabled { get; set; } = false; // Tier 2: opt-in on-demand single-frame window capture
+    public bool CognitiveHooksEnabled { get; set; } = true; // Low-friction curiosity/study/forgotten-file hooks
     public bool FocusProtection { get; set; } = true;
     public int FocusPauseMs { get; set; } = 2500;
     public bool AiProactiveEnabled { get; set; } = false;
@@ -79,6 +82,8 @@ public sealed class HelixConfig
     public bool ShareResourcesWithAi { get; set; } = true;
     public bool DirectOpenLowRisk { get; set; } = true;
     public bool AutoDiscoverAppsOnStart { get; set; } = true;
+    public bool AutoIndexLocalDocs { get; set; } = true;
+    public List<string> CustomScanFolders { get; set; } = new();
 }
 
 public sealed class LinkResource
@@ -96,8 +101,10 @@ public sealed class LinkResource
     public bool OwnedOrAvailable { get; set; } = true;
     public bool ShareWithAi { get; set; } = true;
     public bool AutoDiscovered { get; set; } = false;
+    public string SourceOrigin { get; set; } = "user"; // user | app_scan | local_doc | bookmark
     public int UsageCount { get; set; } = 0;
     public DateTimeOffset? LastUsedUtc { get; set; }
+    public DateTimeOffset? LastModifiedUtc { get; set; }
 }
 
 public sealed class InputAttachment
@@ -133,6 +140,7 @@ public sealed class StrandMessage
     public string? QuotedText { get; set; }
     public string? ContextBadge { get; set; }
     public string? MatterId { get; set; }
+    public AdaptiveSurface? Surface { get; set; }
     public bool Interrupted { get; set; } = false;
 }
 

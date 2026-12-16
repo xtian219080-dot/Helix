@@ -117,14 +117,30 @@ public static class IntentRouter
     {
         target = "";
         string s = text.Trim();
+        if (s.ContainsChar('？') || s.ContainsChar('?') ||
+            s.ContainsIgnoreCase("怎么") || s.ContainsIgnoreCase("如何") || s.ContainsIgnoreCase("为什么") ||
+            s.ContainsIgnoreCase("不要打开") || s.ContainsIgnoreCase("别打开"))
+            return false;
 
-        // Strip polite prefixes
-        foreach (string prefix in new[] { "请帮我", "帮我", "请", "我想", "我要", "给我" })
+        // Iteratively strip natural conversational lead-ins ("对，你应该打开gemini" -> "打开gemini")
+        string[] leadIns =
+        [
+            "对，", "对,", "对 ", "是的，", "是的,", "嗯，", "嗯,", "行，", "行,", "好，", "好,", "好的，", "好的,",
+            "那就", "那你", "那", "你应该", "你就", "你", "请帮我", "帮我直接", "帮我顺手", "帮我", "请",
+            "我想", "我要", "给我", "直接", "顺手", "现在", "立刻", "马上"
+        ];
+        bool stripped = true;
+        while (stripped)
         {
-            if (s.StartsWith(prefix, StringComparison.Ordinal))
+            stripped = false;
+            foreach (string prefix in leadIns)
             {
-                s = s[prefix.Length..].TrimStart();
-                break;
+                if (s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    s = s[prefix.Length..].TrimStart();
+                    stripped = true;
+                    break;
+                }
             }
         }
 
@@ -132,12 +148,13 @@ public static class IntentRouter
         {
             if (s.StartsWith(verb, StringComparison.OrdinalIgnoreCase))
             {
-                string rest = s[verb.Length..].TrimStart(' ', '：', ':', '「', '"');
-                rest = rest.TrimEnd(' ', '」', '"', '。', '!', '！');
-                // If user asks a complex question starting with "打开X之后怎么...", let AI answer
-                if (rest.Length > 0 && rest.Length <= 80 &&
-                    !rest.ContainsChar('？') && !rest.ContainsChar('?') &&
-                    !rest.ContainsIgnoreCase("怎么") && !rest.ContainsIgnoreCase("如何") && !rest.ContainsIgnoreCase("为什么"))
+                string rest = s[verb.Length..].TrimStart(' ', '：', ':', '「', '"', '一', '下');
+                if (rest.StartsWith("一下", StringComparison.Ordinal)) rest = rest[2..].TrimStart();
+                rest = rest.TrimEnd(' ', '」', '"', '。', '!', '！', '吧', '呀', '啊', '呢');
+                if (rest.EndsWith("一下", StringComparison.Ordinal) && rest.Length > 2)
+                    rest = rest[..^2].TrimEnd();
+
+                if (rest.Length > 0 && rest.Length <= 80)
                 {
                     target = rest;
                     return true;

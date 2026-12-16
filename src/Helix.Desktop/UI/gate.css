@@ -124,6 +124,59 @@
   opacity: 1;
 }
 
+.focus-toggle-btn {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  border: 1px solid rgba(117, 243, 219, 0.34);
+  background: rgba(117, 243, 219, 0.12);
+  color: #bdfbf0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.focus-toggle-btn.visible {
+  display: inline-flex;
+}
+.focus-toggle-btn.is-active {
+  background: linear-gradient(135deg, rgba(117, 243, 219, 0.25), rgba(188, 162, 255, 0.25));
+  border-color: rgba(117, 243, 219, 0.56);
+  color: #ffffff;
+}
+.focus-toggle-btn .ft-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #75f3db;
+  flex-shrink: 0;
+}
+
+/* Adaptive Focus Surface — cleanly replaces long chat stream when working on TodoList/Resource/Compare cards */
+.focus-surface {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 10px 14px;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 6;
+}
+.gate-panel.is-chat.is-focus-mode .focus-surface {
+  display: flex;
+}
+.gate-panel.is-chat.is-focus-mode .chat-stream {
+  display: none !important;
+}
+
+.msg-surface-host {
+  width: 100%;
+}
+
 .chat-corner-tools {
   display: flex;
   align-items: center;

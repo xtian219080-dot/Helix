@@ -251,6 +251,57 @@ public static class LinkCatalogService
         return new ResourceMatchResult(ResourceMatchStatus.NotFound, null, []);
     }
 
+    /// <summary>
+    /// Searches across ALL discovered PC apps, local documents, bookmarks, and registered web resources,
+    /// highlighting forgotten local documents untouched for &gt;= 7 days.
+    /// </summary>
+    public static List<(LinkResource Resource, bool IsForgotten, int DaysUntouched)> SearchLocalAndForgotten(
+        IEnumerable<LinkResource> resources,
+        string? keyword,
+        DateTimeOffset nowUtc,
+        int maxResults = 8)
+    {
+        string q = (keyword ?? "").Trim();
+        var tokens = q.Split([' ', '，', '、', ',', ';', '；'], StringSplitOptions.RemoveEmptyEntries);
+        var scored = new List<(LinkResource Res, double Score, bool Forgotten, int Days)>();
+
+        foreach (var r in resources)
+        {
+            if (!r.OwnedOrAvailable || string.IsNullOrWhiteSpace(r.Path)) continue;
+            int days = r.LastModifiedUtc is not null ? Math.Max(0, (int)(nowUtc - r.LastModifiedUtc.Value).TotalDays) : 0;
+            bool forgotten = r.Kind == "file" && days >= 7;
+
+            double score = 0;
+            if (tokens.Length == 0)
+            {
+                score = forgotten ? 3.0 : (r.Kind == "file" ? 2.0 : 1.0);
+            }
+            else
+            {
+                foreach (string tok in tokens)
+                {
+                    if (r.Title.ContainsIgnoreCase(tok)) score += 3.5;
+                    if (r.Path.ContainsIgnoreCase(tok)) score += 1.5;
+                    if (r.UsageNote.ContainsIgnoreCase(tok)) score += 1.5;
+                    if (r.Tags.Any(t => t.ContainsIgnoreCase(tok))) score += 2.0;
+                    if (r.Strengths.Any(s => s.ContainsIgnoreCase(tok))) score += 2.0;
+                    if (r.Aliases.Any(a => a.ContainsIgnoreCase(tok))) score += 2.5;
+                }
+                if (score > 0 && forgotten) score += 0.6;
+            }
+
+            if (score > 0)
+                scored.Add((r, score, forgotten, days));
+        }
+
+        return scored
+            .OrderByDescending(x => x.Score)
+            .ThenByDescending(x => x.Res.UsageCount)
+            .Take(maxResults)
+            .Select(x => (x.Res, x.Forgotten, x.Days))
+            .ToList();
+    }
+
     private static bool MatchesExactOrAlias(LinkResource r, string q)
     {
         string baseName = GetBaseName(r.Path);

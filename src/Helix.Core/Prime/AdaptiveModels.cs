@@ -86,6 +86,7 @@ public sealed class PrimeDecision
     public string? MatterId { get; set; }
     public List<AdaptiveActionItem> Actions { get; set; } = new();
     public DynamicCardSpec? Card { get; set; }
+    public Helix.Core.Blocks.AdaptiveSurface? Surface { get; set; }
     public int ExpiresInSeconds { get; set; } = 45;
     public bool IsPreview { get; set; }
     public string TriggerAppPath { get; set; } = "";
@@ -116,6 +117,7 @@ public sealed class UserAdaptationProfile
     public string PreferredOutputStyle { get; set; } = "concise"; // concise | balanced | detailed
     public double InterruptionTolerance { get; set; } = 0.55; // 0.15 .. 0.85
     public Dictionary<string, CategoryFeedbackStats> Categories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, int> SteeringCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public int ActionsAutomatedCount { get; set; }
     public int ManualStepsSavedCount { get; set; }
     public int SuggestionsShownCount { get; set; }

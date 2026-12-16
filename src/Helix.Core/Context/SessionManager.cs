@@ -121,6 +121,18 @@ public static class SessionManager
         return state.Messages.Where(m => m.SessionId == sessionId).ToList();
     }
 
+    private static readonly HashSet<string> GreetingPhrases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "你好", "您好", "嗨", "哈喽", "在吗", "在么", "hi", "hello", "hey", "早", "早上好", "上午好", "下午好", "晚上好", "测试", "test", "?", "？", "嗯", "好的", "ok"
+    };
+
+    public static bool IsGreetingOnly(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        string trimmed = text.Trim().TrimEnd('!', '！', '?', '？', '.', '。', '~', '～');
+        return trimmed.Length == 0 || GreetingPhrases.Contains(trimmed);
+    }
+
     public static void TouchSessionOnTurn(
         HelixState state,
         StrandSession session,
@@ -132,9 +144,12 @@ public static class SessionManager
         if (!string.IsNullOrWhiteSpace(matterId))
             session.MatterId = matterId;
 
-        // Auto-generate a crisp title from the first user prompt ONLY if user hasn't manually renamed it
+        // Auto-generate a crisp title from the first SUBSTANTIVE user prompt (never freeze on "你好"!)
         if (!session.TitleCustomized &&
-            (string.IsNullOrWhiteSpace(session.Title) || session.Title == DefaultSessionTitle))
+            (string.IsNullOrWhiteSpace(session.Title) ||
+             session.Title == DefaultSessionTitle ||
+             IsGreetingOnly(session.Title)) &&
+            !IsGreetingOnly(userText))
         {
             session.Title = GenerateAutoTitle(userText, DefaultSessionTitle);
         }
