@@ -450,6 +450,7 @@ public partial class GateWindow : Window
         PostStageGeometry();
     }
 
+    public System.Windows.Point PulseCenter => new System.Windows.Point(Left+_idleLocalLeft+IdleW/2,Top+_idleLocalTop+IdleH/2);
     public void WakeAndOpenInput() => PrepareAwakeStage("input", "");
 
     public void WakeAndOpenChat(string prefill = "") => PrepareAwakeStage("chat", prefill);

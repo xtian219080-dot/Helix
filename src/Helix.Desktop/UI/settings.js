@@ -275,6 +275,11 @@
             <div><div class="row-label">开启本地环境感知与主动询问</div><div class="row-desc">仅在本机轻量观察前台应用与时长，不记录击键，不截屏</div></div>
             ${renderSwitch("pulseEnabled", c.pulseEnabled)}
           </div>
+          ${[["watchSwitches","频繁切窗与分屏建议"],["watchCourses","下载目录课件提醒"],["watchMedia","反复暂停媒体时提示复述（免安装版）"],["watchCopies","复制文本提示（不读取正文）"],["learnPulse","根据拒绝和暂停调整建议"]].map(([key,label])=>`<div class="setting-row"><div class="row-label">${label}</div>${renderSwitch(key,c[key])}</div>`).join("")}
+          <div class="row-desc">同类建议拒绝两次后改为微光，并延长间隔。暂停只影响组合操作节奏。</div>
+          <div class="row-desc">${Object.entries(c.pulseSkips||{}).map(([k,v])=>esc(k)+" · 拒绝净计数 "+v).join("　")}　组合暂停 ${Number(c.pulsePauses?.["资源组合"]||0)} 次</div>
+          <button class="btn" id="clearPulseFeedback">清除偏好和近期操作</button>
+          <details><summary>近期操作</summary>${(state.pulseHistory||[]).slice().reverse().map(x=>`<div class="row-desc">${esc(x)}</div>`).join("")}</details>
           <div class="setting-row">
             <div><div class="row-label">允许读取窗口标题</div><div class="row-desc">用于理解当前正在阅读的教材、PDF 或网页主题</div></div>
             ${renderSwitch("windowTitleEnabled", c.windowTitleEnabled)}
@@ -703,6 +708,7 @@
   }
 
   function bindDynamicEvents() {
+    document.getElementById("clearPulseFeedback")?.addEventListener("click",()=>send({action:"clearPulseFeedback"}));
     contentPane.querySelectorAll("[data-cfg-toggle]").forEach((el) => {
       el.addEventListener("change", () => updateConfigPatch({ [el.dataset.cfgToggle]: el.checked }));
     });

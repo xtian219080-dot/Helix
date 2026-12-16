@@ -24,6 +24,14 @@ public sealed partial class HelixAppController
     {
         var b=new W.Button {Content=text,Background=Ink("#223750"),Foreground=Ink("#B1F7EA"), BorderThickness=new Thickness(0),
             Margin=new Thickness(3),Padding=new Thickness(10,6,10,6),Cursor=System.Windows.Input.Cursors.Hand};
+        var border=new FrameworkElementFactory(typeof(W.Border));
+        border.SetValue(W.Border.CornerRadiusProperty,new CornerRadius(11));
+        border.SetValue(W.Border.BackgroundProperty,new TemplateBindingExtension(W.Control.BackgroundProperty));
+        border.SetValue(W.Border.PaddingProperty,new Thickness(11,7,11,7));
+        border.AppendChild(new FrameworkElementFactory(typeof(W.ContentPresenter)));
+        b.Template=new W.ControlTemplate(typeof(W.Button)){VisualTree=border};
+        b.MouseEnter+=(_,_)=>b.Background=Ink("#34546A");
+        b.MouseLeave+=(_,_)=>b.Background=Ink("#223750");
         b.Click+=(_,_)=>{try{act();}catch(Exception ex){Notice(ex.Message);}};
         return b;
     }
@@ -32,14 +40,14 @@ public sealed partial class HelixAppController
     {
         if(card!=null){if(folded) FoldCard();card.Show();card.Activate();return;}
         var area=SystemParameters.WorkArea;
-        card=new Window {Width=350,Height=Math.Min(490,area.Height),WindowStyle=WindowStyle.None,AllowsTransparency=true,
+        card=new Window {Width=354,MaxHeight=Math.Min(510,area.Height),SizeToContent=SizeToContent.Height,WindowStyle=WindowStyle.None,AllowsTransparency=true,
             Background=M.Brushes.Transparent,Topmost=true,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,
             Left=Math.Max(area.Left,area.Right-380),Top=Math.Max(area.Top,area.Bottom-540),Title="Helix Pulse",FontFamily=new M.FontFamily("Microsoft YaHei UI")};
         var dock=new W.DockPanel();
         var header=new W.DockPanel { Background=M.Brushes.Transparent };
         header.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2)FoldCard();else if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed)card?.DragMove();};
         void Tool(string t,Action f){var b=Btn(t,f);W.DockPanel.SetDock(b,W.Dock.Right);header.Children.Add(b);}
-        Tool("×",()=>card?.Close()); Tool("⇅",FoldCard);
+        Tool("×",()=>{if(queued)StopBatch();else if(kind.Length>0)DismissOffer();else card?.Close();}); Tool("⇅",()=>{if(!queued)FoldCard();});
         var dna=new W.Canvas {Width=30,Height=30,Margin=new Thickness(3)};
         for(int i=0;i<2;i++){
             var line=new System.Windows.Shapes.Polyline {Stroke=Ink(i==0?"#75F6DD":"#C9ABFF"),StrokeThickness=2.2};
@@ -59,19 +67,38 @@ public sealed partial class HelixAppController
         dock.Children.Add(scroll);
         card.Content=new W.Border {Child=dock,CornerRadius=new CornerRadius(21),BorderThickness=new Thickness(1.4),
             BorderBrush=new M.LinearGradientBrush(M.Color.FromRgb(93,239,210),M.Color.FromRgb(170,143,255),60),
-            Background=Ink("#F3152034"),Padding=new Thickness(12,10,12,10)};
-        card.Closed+=(_,_)=>{body?.Children.Clear();card=null;body=null;heading=null;scroll=null;folded=false;};
-        RefreshPulseCard();card.Show();
+            Background=new M.LinearGradientBrush(M.Color.FromArgb(248,33,49,69),M.Color.FromArgb(246,22,27,48),75),Padding=new Thickness(14,10,14,14)};
+        card.Closed+=(_,_)=>{kind="";hint="";steps.Clear();offerId++;GateWindow?.PostToWeb(new{type="pulseStop"});body?.Children.Clear();card=null;body=null;heading=null;scroll=null;folded=false;};
+        RefreshPulseCard();
+        card.Measure(new System.Windows.Size(354,card.MaxHeight));
+        double h=Math.Max(60,card.DesiredSize.Height);
+        var root=(W.Border)card.Content;
+        var center=GateWindow?.PulseCenter ?? new System.Windows.Point(area.Right-44,area.Bottom-120);
+        bool left=center.X>area.Left+area.Width/2;
+        card.Left=Math.Max(area.Left,Math.Min(area.Right-card.Width,center.X+(left?-card.Width-28:28)));
+        card.Top=Math.Max(area.Top,Math.Min(area.Bottom-h,center.Y-h/2));
+        card.ShowActivated=false;
+        card.Show();
+        if(!State.Config.AnimationsEnabled)return;
+        var scale=new M.ScaleTransform(1,1);
+        root.RenderTransformOrigin=new System.Windows.Point(left?1:0,Math.Max(0,Math.Min(1,(center.Y-card.Top)/h)));
+        root.RenderTransform=scale;
+        var ease=new System.Windows.Media.Animation.CubicEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseOut};
+        System.Windows.Media.Animation.DoubleAnimation Tween(double from,int ms)=>new(from,1.0,TimeSpan.FromMilliseconds(ms)){EasingFunction=ease};
+        scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,Tween(.06,420));
+        scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,Tween(.28,340));
+        root.BeginAnimation(UIElement.OpacityProperty,Tween(0,310));
+
     }
     private void FoldCard()
     {
-        if(card==null || scroll==null)return;
+        if(card==null || scroll==null || (queued && !folded))return;
         folded=!folded;
         scroll.Visibility=folded?Visibility.Collapsed:Visibility.Visible;
         var area=SystemParameters.WorkArea;
-        card.Width=folded?212:350;card.Height=folded?60:Math.Min(490,area.Height);
+        card.Width=folded?212:354;card.SizeToContent=SizeToContent.Height;
         card.Left=Math.Max(area.Left,Math.Min(area.Right-card.Width,card.Left));
-        card.Top=Math.Max(area.Top,Math.Min(area.Bottom-card.Height,card.Top));
+        card.Top=Math.Max(area.Top,Math.Min(area.Bottom-card.ActualHeight,card.Top));
         RefreshPulseCard();
     }
     private void RefreshPulseCard()
@@ -80,13 +107,27 @@ public sealed partial class HelixAppController
         var surface=State.ActiveFocusSurface;
         var tasks=surface?.Blocks.SelectMany(b=>b.Items).ToList();
         heading.Text=folded ? ""+(tasks?.Count>0 ? $"{tasks.Count(x=>x.Done)} / {tasks.Count}" : "Pulse") : "HELIX    /    PULSE";
-        if(folded)return;
+        if(folded){if(queued)heading.Text=paused?"已暂停":"执行中";return;}
         bool typing=query.IsKeyboardFocused;
         int caret=query.CaretIndex;
         body.Children.Clear();
         void Add(UIElement x)=>body.Children.Add(x);
         void Row(params W.Button[] buttons){var row=new W.WrapPanel();foreach(var b in buttons)row.Children.Add(b);Add(row);}
-        if(hint.Length>0)Add(Label(hint,"#86EFDA",13));
+        if(hint.Length>0)Add(Label(hint,"#E8F5FF",17));
+        if(pendingBatch!=null){
+            foreach(var p in pendingBatch)Add(Label("○  "+DisplayTarget(p),"#ADC8DD"));
+            Row(Btn("开始",RunBatch),Btn("暂时不用",DismissOffer));return;
+        }
+        if(steps.Count>0)foreach(var step in steps)Add(Label(step,"#99DFD4",13));
+        if(queued){Row(Btn(paused?"继续":"暂停",PauseBatch),Btn("终止",StopBatch));return;}
+        if(kind.Length>0){
+            string caption=kind switch{"分屏"=>"左右分屏","课件"=>"移入 Helix 课件","媒体"=>"开始复述","接力"=>"记录结论",_=>"打开输入框"};
+            if(kind=="分屏")Add(Label("最近 18 秒在两个窗口间反复切换。","#A4B6CB",13));
+            if(kind=="课件")Add(Label("仅移动这份文件，同名文件不会被覆盖。","#A4B6CB",13));
+            Row(Btn(caption,AcceptOffer),Btn("暂时不用",DismissOffer));return;
+        }
+        if(moved!=null)Add(Btn("撤销上次归档",()=>{UndoMove();Learn("课件");}));
+        if(hint.Length>0)return;
         var matter=State.Matters.FirstOrDefault(m=>m.Id==State.ActiveMatterId);
         Add(Label(surface?.Title ?? matter?.Title ?? "当前任务","#C9B7FF",17));
         if(surface!=null)foreach(var block in surface.Blocks){
@@ -103,28 +144,15 @@ public sealed partial class HelixAppController
             foreach(var col in block.Columns)Add(Label(col.Title+" · "+string.Join(" / ",col.Points)));
             foreach(var opt in block.Options)Add(Label("◇ "+opt.Label));
         }
-        if(surface==null)Add(Label("对话中生成的聚焦清单会在这里同步显示。","#99AEC8",12));
-        if(State.Config.PulseEnabled && State.Config.WatchSwitches)Add(Label(DesktopSummary(),"#A8B7D5",12));
-        var actions=new List<W.Button>{Btn("展开对话",()=>{card?.Close();GateWindow?.WakeAndOpenChat();})};
-        actions.AddRange(CardActions().Select(a=>Btn(a.Caption,a.Execute)));
-        Row(actions.ToArray());
-        Add(Label("PubMed  ·  仅发送下方检索词","#A8B7D5",12));Add(query);
-        Add(Btn("检索文献",()=>{if(query.Text.Trim().Length>0)Process.Start(new ProcessStartInfo("https://pubmed.ncbi.nlm.nih.gov/?term="+Uri.EscapeDataString(query.Text.Trim())){UseShellExecute=true});}));
-        Add(Label("感知设置  ·  仅本机","#C9B7FF"));
-        var cfg=State.Config;
-        void Toggle(string name,bool enabled,Action<bool> set){
-            var t=new W.CheckBox{Content=name,IsChecked=enabled,Foreground=Ink("#C8D9F2"),Margin=new Thickness(6)};
-            t.Click+=(_,_)=>{set(t.IsChecked==true);SaveState();ConfigureSensors();RefreshPulseCard();};Add(t);
-        }
-        Toggle("启用 Pulse 主动感知",cfg.PulseEnabled,v=>cfg.PulseEnabled=v);
-        if(cfg.PulseEnabled){
-            Toggle("频繁切窗与多屏窗口统计",cfg.WatchSwitches,v=>cfg.WatchSwitches=v);
-            Toggle("下载目录新增课件",cfg.WatchCourses,v=>cfg.WatchCourses=v);
-            Toggle("复制文本时提示（不读取内容）",cfg.WatchCopies,v=>cfg.WatchCopies=v);
-#if NET48
-            Toggle("媒体从播放转为暂停",cfg.WatchMedia,v=>cfg.WatchMedia=v);
-#endif
-        }
+        var more=new W.Expander{Header="相关操作",Foreground=Ink("#B7C6DA"),Margin=new Thickness(5)};
+        var tools=new W.StackPanel();
+        foreach(var action in CardActions())if(!action.Caption.StartsWith("撤销"))tools.Children.Add(Btn(action.Caption,action.Execute));
+        tools.Children.Add(Label("PubMed 检索词","#B7C6DA",12));
+        if(query.Parent is W.Panel previous) previous.Children.Remove(query);
+        tools.Children.Add(query);
+        tools.Children.Add(Btn("检索文献",()=>{if(query.Text.Trim().Length>0)Process.Start(new ProcessStartInfo("https://pubmed.ncbi.nlm.nih.gov/?term="+Uri.EscapeDataString(query.Text.Trim())){UseShellExecute=true});}));
+        more.Content=tools;more.IsExpanded=typing;Add(more);
+        Add(Btn("展开对话",()=>{card?.Close();GateWindow?.WakeAndOpenChat();}));
         if(typing){query.Focus();query.CaretIndex=caret;}
     }
 }

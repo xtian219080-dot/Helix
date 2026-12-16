@@ -9,6 +9,7 @@ namespace Helix.Core.Models;
 
 public sealed class HelixState
 {
+    public List<string> PulseHistory { get; set; } = new();
     public string Version { get; set; } = "0.19.0";
     public HelixConfig Config { get; set; } = new();
     public List<LinkResource> Resources { get; set; } = new();
@@ -57,6 +58,9 @@ public sealed class HelixConfig
     public int ContextBudgetTokens { get; set; } = 3200;
 
     // 感知 Perception (Pulse / Deep Sense)
+    public bool LearnPulse { get; set; } = true;
+    public Dictionary<string,int> PulseSkips { get; set; } = new();
+    public Dictionary<string,int> PulsePauses { get; set; } = new();
     public bool WatchCourses { get; set; }
     public bool WatchMedia { get; set; }
     public bool WatchCopies { get; set; }

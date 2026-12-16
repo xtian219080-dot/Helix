@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Helix.Desktop.Native;
 using Helix.Core.Context;
+using Helix.Core.Dispatch;
 #if NET48
 using global::Windows.Media.Control;
 #endif
@@ -21,14 +22,9 @@ public sealed partial class HelixAppController
     private bool fullscreen,stopped;
     private FileSystemWatcher? downloads;
     private string? course,moved,original;
-    private void Signal(string message){
-        if(stopped || !State.Config.PulseEnabled || fullscreen || DateTime.UtcNow<nextHint)return;
-        nextHint=DateTime.UtcNow.AddMinutes(3);
-        Notice(message);
-        if(card==null && !_isGateExpanded)GateWindow?.PostToWeb(new{type="pulseOpening",text=message});
-    }
+    private readonly Queue<IntPtr> windowTrail=new();
     private void ConfigureSensors(){
-        downloads?.Dispose();downloads=null;sequence=GetClipboardSequenceNumber();switches.Clear();
+        downloads?.Dispose();downloads=null;sequence=GetClipboardSequenceNumber();switches.Clear();windowTrail.Clear();
         var cfg=State.Config;
         if(!cfg.PulseEnabled || !cfg.WatchCourses){course=null;return;}
         try{
@@ -42,7 +38,7 @@ public sealed partial class HelixAppController
         if(!new[]{".pdf",".pptx",".docx",".ppt"}.Contains(Path.GetExtension(e.FullPath),StringComparer.OrdinalIgnoreCase))return;
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(()=>{
             if(stopped || sender!=downloads || !State.Config.PulseEnabled || !State.Config.WatchCourses || !File.Exists(e.FullPath))return;
-            course=e.FullPath;Signal("新课件 · "+Path.GetFileName(course));RefreshPulseCard();
+            course=e.FullPath;Suggest("课件","新课件 · "+Path.GetFileName(course),true);RefreshPulseCard();
         }));
     }
     private void ObservePulse(IntPtr fg,bool full){
@@ -52,17 +48,24 @@ public sealed partial class HelixAppController
         if(fg!=recent){
             prior=recent;priorPid=recentPid;recent=fg;Win32Interop.GetWindowThreadProcessId(fg,out recentPid);
             if(cfg.PulseEnabled && cfg.WatchSwitches && !full){
-                switches.Enqueue(now);
-                while(switches.Count>0 && (now-switches.Peek()).TotalSeconds>18)switches.Dequeue();
-                if(switches.Count>=7){Signal("频繁切窗 · 可以把最近两个窗口左右并排");switches.Clear();}
+                switches.Enqueue(now);windowTrail.Enqueue(fg);
+                while(switches.Count>0 && (now-switches.Peek()).TotalSeconds>18){switches.Dequeue();windowTrail.Dequeue();}
+                if(switches.Count>=7){if(windowTrail.Distinct().Count()==2)Suggest("分屏","正在对照两份资料？",true);switches.Clear();windowTrail.Clear();}
             }
         }
         if(!cfg.PulseEnabled)return;
+        if(prior!=IntPtr.Zero && recent!=prior && !full && kind=="" && DateTime.UtcNow>=nextHint){
+            var handoff=ResourceDispatchEngine.DetectPendingReturn(State,_pulse.LastExternalSnapshot,now);
+            if(handoff!=null && lastHandoff!=handoff.Id && handoff.ResourcePath.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) &&
+              string.Equals(Win32Interop.GetProcessImagePath(priorPid),handoff.ResourcePath,StringComparison.OrdinalIgnoreCase)){
+                lastHandoff=handoff.Id;Suggest("接力","要留下刚才的讨论结论吗？",false);
+            }
+        }
         if(cfg.WatchCopies){
             uint n=GetClipboardSequenceNumber();
             if(sequence!=n && IsClipboardFormatAvailable(13)){
                 Win32Interop.GetWindowThreadProcessId(GetClipboardOwner(),out uint owner);
-                if(owner==recentPid)Signal("已复制文本 · 可以在对话里粘贴并复述");
+                if(owner==recentPid)Suggest("剪贴板","已复制文本，要粘贴到对话中吗？",false);
             }
             sequence=n;
         }
@@ -82,13 +85,13 @@ public sealed partial class HelixAppController
             var current=manager.GetCurrentSession();
             var status=current?.GetPlaybackInfo()?.PlaybackStatus;
             if(current!=null && playing==current.SourceAppUserModelId && status==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused)
-                Signal("媒体已暂停 · 要复述一下刚才的内容吗？");
+                {if((DateTime.UtcNow-lastPause).TotalMinutes<4)Suggest("媒体","想试着复述刚才的内容吗？",false);lastPause=DateTime.UtcNow;}
             playing=status==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing ? current?.SourceAppUserModelId : null;
         }catch{nextPoll=DateTime.UtcNow.AddMinutes(5);Notice("此设备暂不可用系统媒体感知。");}
         finally{polling=false;}
     }
 #endif
-    private void StopPreview(){stopped=true;downloads?.Dispose();card?.Close();}
+    private void StopPreview(){stopped=true;queued=false;downloads?.Dispose();card?.Close();}
     private void SplitRecent(){
         bool Valid(IntPtr h,uint expected){
             Win32Interop.GetWindowThreadProcessId(h,out uint id);

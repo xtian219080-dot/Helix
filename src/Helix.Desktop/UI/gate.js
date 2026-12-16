@@ -171,7 +171,7 @@
 
   let morphT = 0;
   let hintUntil = 0;
-  const openCard = () => sendToHost({action:"showPulseCard"});
+  const openCard = () => sendToHost({action:"showPulseCard",detach:mode!=="idle"});
   idleOverlay.addEventListener("contextmenu", e => { e.preventDefault(); sendToHost({action:"openSettings",tab:"general"}); });
   let targetMorphT = 0;
   let animPanelH = 178;

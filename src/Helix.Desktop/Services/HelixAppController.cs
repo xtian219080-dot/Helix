@@ -85,7 +85,7 @@ public sealed partial class HelixAppController : IDisposable
             !State.Sessions.Any(s=>s.MatterId==State.ActiveMatterId) &&
             !State.HandoffRecords.Any(h=>h.MatterId==State.ActiveMatterId))
             State.ActiveMatterId=null;
-        State.Version = "0.20.0-preview";
+        State.Version = "0.21.0-preview";
         MatterContextAssembler.EnsureDefaultMatters(State);
         SessionManager.EnsureSessionsInitialized(State);
         ResourceDispatchEngine.EnrichKnownResourceProfiles(State);
@@ -408,6 +408,7 @@ public sealed partial class HelixAppController : IDisposable
         return new
         {
             version = State.Version,
+            pulseHistory = State.PulseHistory,
             config = State.Config,
             hasApiKey = !string.IsNullOrWhiteSpace(_apiKey),
             apiKeyMask = MaskKey(_apiKey),
@@ -612,12 +613,7 @@ public sealed partial class HelixAppController : IDisposable
             case "launchScenePrep":
             {
                 var paths = root.GetProperty("paths").EnumerateArray().Select(x => x.GetString() ?? "").Where(x => !string.IsNullOrEmpty(x)).ToList();
-                int okCount = 0;
-                foreach (string p in paths)
-                {
-                    if (TryLaunchSilent(p)) okCount++;
-                }
-                GateWindow?.PostToWeb(new { type = "toast", text = $"已为你准备好 {okCount}/{paths.Count} 项资源" });
+                StartBatch(paths);
                 break;
             }
 
@@ -790,7 +786,14 @@ public sealed partial class HelixAppController : IDisposable
                 await HandleExecuteHandoffAsync(root);
                 break;
 
-            case "showPulseCard": ShowPulseCard(); break;
+            case "clearPulseFeedback":
+                State.Config.PulseSkips.Clear();State.Config.PulsePauses.Clear();State.PulseHistory.Clear();
+                SaveState();BroadcastState();break;
+            case "showPulseCard":
+                if(root.TryGetProperty("detach",out var detached) && detached.GetBoolean() && !queued && pendingBatch==null){
+                    kind="";hint="";steps.Clear();offerId++;
+                }
+                ShowPulseCard();RefreshPulseCard();break;
             case "distillHandoff":
                 await HandleDistillHandoffAsync(root);
                 break;
@@ -1877,7 +1880,9 @@ public sealed partial class HelixAppController : IDisposable
         if (TryLaunchSilent(path))
         {
             RecordResourceUse(path, resourceId);
-            if (collapseAfter) GateWindow?.PostToWeb(new { type = "actionExecuted", text = $"已打开 {LinkCatalogService.CleanDisplayName(path)}", collapse = true });
+            string feedback="已请求打开 "+DisplayTarget(path);
+            RecordPulse(feedback);
+            GateWindow?.PostToWeb(new { type = "actionExecuted", text = feedback, collapse = collapseAfter });
         }
         else
         {
@@ -2035,10 +2040,8 @@ public sealed partial class HelixAppController : IDisposable
         if (!updated.PulseEnabled)
             _pulse.Reset();
 
-        updated.WatchCourses=State.Config.WatchCourses;
-        updated.WatchMedia=State.Config.WatchMedia;
-        updated.WatchCopies=State.Config.WatchCopies;
-        updated.WatchSwitches=State.Config.WatchSwitches;
+        updated.PulseSkips=State.Config.PulseSkips;
+        updated.PulsePauses=State.Config.PulsePauses;
         State.Config = updated;
         ConfigureSensors();
         SaveState();
@@ -2176,21 +2179,7 @@ public sealed partial class HelixAppController : IDisposable
         if (actionType == "open_bundle" && root.TryGetProperty("paths", out var pathsEl) && pathsEl.ValueKind == JsonValueKind.Array)
         {
             var paths = pathsEl.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
-            int opened = 0;
-            foreach (string path in paths)
-            {
-                // Strictly verify against authorized LinkResource catalog (or safe preview URLs)
-                bool authorized = State.Resources.Any(r => r.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) ||
-                                  (isPreview && LinkCatalogService.IsWebsite(path));
-                if (authorized && TryLaunchSilent(path))
-                    opened++;
-            }
-            if (!isPreview)
-            {
-                State.Adaptation.ManualStepsSavedCount += opened;
-                SaveState();
-            }
-            GateWindow?.PostToWeb(new { type = "dnaHint", level = 2, text = $"已直接在气泡中为你打开 {opened}/{paths.Count} 项资源" });
+            StartBatch(paths);
             return;
         }
 
@@ -2308,6 +2297,9 @@ public sealed partial class HelixAppController : IDisposable
         if (triggeredRule is not null)
         {
             bool launched = TryLaunchSilent(triggeredRule.TargetPath);
+            var report=(launched?"自动代办 · 已请求打开 ":"自动代办 · 打开失败 ")+triggeredRule.TargetName;
+            RecordPulse(report);
+            GateWindow?.PostToWeb(new {type="dnaHint",level=2,text=report});
             triggeredRule.LastTriggeredUtc = nowUtc;
             State.AutomationLogs.Add(new AutomationExecutionLog
             {
@@ -2388,6 +2380,7 @@ public sealed partial class HelixAppController : IDisposable
 
         if (candidate is not null && !_isGateExpanded && BubbleWindow is null)
         {
+            if(card!=null || queued || kind.Length>0)return;
             var gated = PrimeDecisionEngine.EvaluateAndGate(State, candidate, focusState, interruptionCost, nowUtc);
             if (gated.Level == InteractionLevel.L0_Silent)
                 return;
