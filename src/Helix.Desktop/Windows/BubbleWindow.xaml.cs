@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Interop;
 using Helix.Core;
 using Helix.Core.Models;
+using Helix.Core.Prime;
 using Helix.Core.Storage;
 using Helix.Desktop.Native;
 using Helix.Desktop.Services;
@@ -10,6 +11,10 @@ using Microsoft.Web.WebView2.Core;
 
 namespace Helix.Desktop.Windows;
 
+/// <summary>
+/// Non-focus-stealing (WS_EX_NOACTIVATE) Adaptive L3 Proactive Inquiry &amp; Dynamic Card surface.
+/// Anchors beside the vertical DNA helix, DWM-cloaked until deterministic firstPaintReady.
+/// </summary>
 public partial class BubbleWindow : Window
 {
     private readonly HelixAppController _controller;
@@ -17,7 +22,7 @@ public partial class BubbleWindow : Window
     private bool _webReady;
     private bool _revealed;
     private bool _cloakedViaDwm;
-    private ProactiveOffer? _pendingOffer;
+    private PrimeDecision? _pendingDecision;
 
     public BubbleWindow(HelixAppController controller)
     {
@@ -86,8 +91,8 @@ public partial class BubbleWindow : Window
             WebView.CoreWebView2.NavigationCompleted += (_, _) =>
             {
                 _webReady = true;
-                if (_pendingOffer is not null)
-                    PushOffer(_pendingOffer);
+                if (_pendingDecision is not null)
+                    PushDecision(_pendingDecision);
             };
 
             WebView.CoreWebView2.Navigate("https://helix.local/bubble.html");
@@ -111,7 +116,26 @@ public partial class BubbleWindow : Window
 
     public void ShowOffer(ProactiveOffer offer, GateWindow? gate)
     {
-        _pendingOffer = offer;
+        var decision = PrimeDecisionEngine.FromProactiveOffer(offer, _controller.State);
+        ShowDecision(decision, gate);
+    }
+
+    public void ShowDecision(PrimeDecision decision, GateWindow? gate)
+    {
+        _pendingDecision = decision;
+
+        // Pick comfortable non-clipping height for card type BEFORE showing
+        double targetH = decision.Card?.CardType switch
+        {
+            "quick_choice" => 350,
+            "comparison" => 340,
+            "resource_bundle" => 295,
+            "repetition_offer" => 250,
+            _ => 220
+        };
+        if (Math.Abs(Height - targetH) > 2)
+            Height = targetH;
+
         var work = SystemParameters.WorkArea;
         if (gate is not null)
         {
@@ -134,18 +158,23 @@ public partial class BubbleWindow : Window
         }
 
         Show();
-        if (_webReady) PushOffer(offer);
+        if (_webReady) PushDecision(decision);
     }
 
     public void HideOffer()
     {
-        _pendingOffer = null;
+        _pendingDecision = null;
         Hide();
     }
 
-    private void PushOffer(ProactiveOffer offer)
+    private void PushDecision(PrimeDecision decision)
     {
-        string json = JsonSerializer.Serialize(new { type = "offer", offer }, HelixStore.JsonOptions);
+        string json = JsonSerializer.Serialize(new { type = "decision", decision }, HelixStore.JsonOptions);
+        if (Dispatcher.CheckAccess())
+        {
+            try { WebView.CoreWebView2?.PostWebMessageAsJson(json); } catch { }
+            return;
+        }
         Dispatcher.BeginInvoke(() =>
         {
             try { WebView.CoreWebView2?.PostWebMessageAsJson(json); } catch { }

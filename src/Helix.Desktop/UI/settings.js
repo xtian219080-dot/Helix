@@ -266,9 +266,24 @@
             ${renderSwitch("aiProactiveEnabled", c.aiProactiveEnabled)}
           </div>
           <div class="btn-row" style="margin-top:12px;">
-            <button id="btnPreviewOffer" class="btn primary">预览主动询问气泡</button>
-            <button id="btnResetLearning" class="btn">重置主动询问偏好与冷却</button>
+            <button class="btn primary" data-preview-card="repetition_offer">预览：重复动作代办卡</button>
+            <button class="btn" data-preview-card="resource_bundle">预览：一键资源准备卡</button>
+            <button class="btn" data-preview-card="quick_choice">预览：复习选择题卡</button>
+            <button id="btnResetLearning" class="btn">重置自适应学习与冷却</button>
           </div>
+        </div>
+        <div class="card">
+          <div class="card-title">L0–L5 自适应反馈学习档案（越用越安静、越懂时机）</div>
+          ${(() => {
+            const ad = state.adaptation || {};
+            const tolPct = Math.round((ad.interruptionTolerance ?? 0.55) * 100);
+            return `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:12px;">
+              <div style="padding:8px;border-radius:10px;background:rgba(255,255,255,0.035);"><div style="color:var(--text-muted);font-size:11px;">打扰容忍阈值</div><div style="color:var(--digital);font-size:15px;font-weight:600;margin-top:2px;">${tolPct}%</div></div>
+              <div style="padding:8px;border-radius:10px;background:rgba(255,255,255,0.035);"><div style="color:var(--text-muted);font-size:11px;">专注保护静默</div><div style="color:#eef5ff;font-size:15px;font-weight:600;margin-top:2px;">${ad.suggestionsSilencedByFocusCount || 0} 次</div></div>
+              <div style="padding:8px;border-radius:10px;background:rgba(255,255,255,0.035);"><div style="color:var(--text-muted);font-size:11px;">已自动代办</div><div style="color:var(--human);font-size:15px;font-weight:600;margin-top:2px;">${ad.actionsAutomatedCount || 0} 次</div></div>
+              <div style="padding:8px;border-radius:10px;background:rgba(255,255,255,0.035);"><div style="color:var(--text-muted);font-size:11px;">减少手动步骤</div><div style="color:var(--success);font-size:15px;font-weight:600;margin-top:2px;">${ad.manualStepsSavedCount || 0} 步</div></div>
+            </div>`;
+          })()}
         </div>
         <div class="card">
           <div class="card-title">最近一次唤醒前采样</div>
@@ -443,21 +458,31 @@
           <p>管理重复动作自动代做与动态场景准备规则，减少一切准备摩擦</p>
         </div>
         <div class="card">
-          <div class="card-title">应用配对自动代做（${pairs.length} 条）</div>
+          <div class="card-title">应用配对自动代办（${pairs.length} 条 · 防循环、防重复、随时可撤销）</div>
           ${pairs.length === 0
-            ? `<div style="font-size:12.5px;color:var(--text-secondary);">暂无自动配对规则。开启「感知」后，当你在两个软件间反复切换，Helix 会主动询问是否建立自动配对。</div>`
+            ? `<div style="font-size:12.5px;color:var(--text-secondary);">暂无自动代办规则。开启「感知」后，当系统观察到你连续 3 次按相同顺序打开两个软件时，会弹出「以后自动 / 仅这一次 / 不用」由你决定。</div>`
             : pairs.map((p) => `
               <div class="list-item">
                 <div>
                   <div style="font-weight:600;color:#fff;">${esc(p.triggerName)} → ${esc(p.targetName)}</div>
                   <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-                    状态：${p.paused ? "已暂停" : "运行中"} · 已自动启动 ${p.launchedCount} 次 · 跳过 ${p.skippedCount} 次
+                    状态：${p.paused ? "已暂停" : "运行中"} · 已自动启动 ${p.launchedCount} 次 · 跳过 ${p.skippedCount} 次${p.triggerReason ? ` · 依据：${esc(p.triggerReason)}` : ""}
                   </div>
                 </div>
                 <div class="btn-row">
                   <button class="btn" data-toggle-pair="${esc(p.id)}">${p.paused ? "恢复" : "暂停"}</button>
                   <button class="btn danger" data-del-pair="${esc(p.id)}">撤销</button>
                 </div>
+              </div>`).join("")}
+        </div>
+        <div class="card">
+          <div class="card-title">自动化执行记录（最近 ${(state.automationLogs || []).length} 条）</div>
+          ${(state.automationLogs || []).length === 0
+            ? `<div style="font-size:12px;color:var(--text-muted);">尚未发生 L5 自动代办执行记录。</div>`
+            : (state.automationLogs || []).slice(-6).reverse().map((l) => `
+              <div class="list-item">
+                <div style="font-size:12px;color:#dce8ff;">${esc(l.triggerName)} → ${esc(l.targetName)} <span class="kind-tag">${esc(l.outcome)}</span></div>
+                <div style="font-size:11px;color:var(--text-muted);">${esc((l.timestampUtc || "").slice(0, 19).replace("T", " "))}</div>
               </div>`).join("")}
         </div>
         <div class="card">
@@ -603,6 +628,9 @@
     }
 
     document.getElementById("btnPreviewOffer")?.addEventListener("click", () => send({ action: "previewOffer" }));
+    contentPane.querySelectorAll("[data-preview-card]").forEach((el) => {
+      el.addEventListener("click", () => send({ action: "previewDynamicCard", cardKind: el.dataset.previewCard }));
+    });
     document.getElementById("btnResetLearning")?.addEventListener("click", () => {
       send({ action: "resetProactiveLearning" });
       showToast("已重置主动询问偏好与冷却");

@@ -919,6 +919,11 @@
         showToast(msg.text || "");
         break;
 
+      case "dnaHint":
+        sendPulse = Math.max(sendPulse, msg.level === 1 ? 0.65 : 0.9);
+        if (msg.level >= 2 && msg.text) showToast(msg.text);
+        break;
+
       case "inlineAction":
         handleInlineAction(msg);
         break;

@@ -196,6 +196,29 @@ public sealed class NexusChatClient : IDisposable
         return ParseProactiveJson(result.FullText);
     }
 
+    public async Task<Helix.Core.Prime.PrimeDecision?> AssessPrimeDecisionAsync(
+        string endpoint,
+        string apiKey,
+        string model,
+        HelixState state,
+        string observationsSummary,
+        string focusState,
+        double interruptionCost,
+        CancellationToken ct)
+    {
+        if (!IsValidEndpoint(endpoint) || string.IsNullOrWhiteSpace(model)) return null;
+
+        string sys =
+            "你是 Helix Prime 自适应交互决策核心。你必须根据客观观察与当前打扰成本决定交互层级（0=L0安静, 1=L1微提示, 2=L2轻提示, 3=L3主动操作气泡）。" +
+            "用户专注时优先选择 silent(0) 或 hint(1)。严禁虚构未观察到的信息，严禁生成任意命令行。" +
+            "仅返回严格 JSON：{\"observations\":[],\"inferred_intent\":\"\",\"confidence\":0.75,\"additional_input_needed\":false,\"requested_inputs\":[],\"decision\":\"silent|hint|suggest|prepare|ask\",\"output_type\":\"none|dna_hint|whisper|action_bubble\",\"interaction_level\":0,\"interruption_cost\":0.3,\"expected_value\":0.7,\"message\":\"25字以内\",\"detail\":\"20字以内\",\"actions\":[],\"expires_in\":45}。";
+
+        string prompt = $"当前专注状态：{focusState}（打扰成本 {interruptionCost:0.00}）\n客观观察：{observationsSummary}";
+        var result = await StreamChatAsync(endpoint, apiKey, model, sys, [], prompt, null, _ => { }, ct);
+        if (!result.Success) return null;
+        return Helix.Core.Prime.PrimeDecisionEngine.ParseAndValidateDecisionJson(result.FullText, state, DateTimeOffset.UtcNow);
+    }
+
     public static ProactiveAiDecision? ParseProactiveJson(string text)
     {
         try

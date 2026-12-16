@@ -9,6 +9,7 @@ using Helix.Core.Link;
 using Helix.Core.Migration;
 using Helix.Core.Models;
 using Helix.Core.Nexus;
+using Helix.Core.Prime;
 using Helix.Core.Pulse;
 using Helix.Core.Reach;
 using Helix.Core.Storage;
@@ -395,6 +396,75 @@ Console.WriteLine("\n[9] Semantic Intent-to-Prep & Action Verification Loop");
     var runFailApp = execFailApp.ExecutePrepRunAsync(state, ActionPlanner.TryPlanIntentToPrep(state, "我要开发下一代了", null, DateTimeOffset.UtcNow), null, DateTimeOffset.Now).GetAwaiter().GetResult();
     Assert(runFailApp.Status == "failed" && !envFailApp.ClipboardWriteCalled && runFailApp.Steps.First(s => s.Kind == ActionStepKind.WriteClipboard).Status == ActionStepStatus.Skipped,
         "App launch failure halts before writing clipboard and skips remaining steps");
+}
+
+// ---------------------------------------------------------------------------
+// 10. L0-L5 PrimeDecision Engine, RepetitionDetector & Feedback Adaptation
+// ---------------------------------------------------------------------------
+Console.WriteLine("\n[10] L0-L5 PrimeDecision, RepetitionDetector & Feedback Learning");
+{
+    var state = new HelixState();
+    state.Resources.Add(new LinkResource { Id = "res-nlm", Title = "NotebookLM", Path = "https://notebooklm.google.com/", Kind = "web", ShareWithAi = true });
+    var t0 = DateTimeOffset.UtcNow;
+
+    // 10a. Focus protection downgrades high-value L3 to L1 visual hint and silences low-value L3 to L0
+    var highVal = new PrimeDecision { Category = "app_pair", Level = InteractionLevel.L3_ActionBubble, Decision = "suggest", ExpectedValue = 0.86, InterruptionCost = 0.2 };
+    var gatedHigh = PrimeDecisionEngine.EvaluateAndGate(state, highVal, "focused", 0.82, t0);
+    Assert(gatedHigh.Level == InteractionLevel.L1_VisualHint && gatedHigh.OutputType == "dna_hint",
+        "Focused user downgrades high-value L3 bubble to non-intrusive L1 DNA hint");
+
+    var lowVal = new PrimeDecision { Category = "rest_nudge", Level = InteractionLevel.L3_ActionBubble, Decision = "suggest", ExpectedValue = 0.55, InterruptionCost = 0.2 };
+    var gatedLow = PrimeDecisionEngine.EvaluateAndGate(state, lowVal, "focused", 0.82, t0);
+    Assert(gatedLow.Level == InteractionLevel.L0_Silent && state.Adaptation.SuggestionsSilencedByFocusCount >= 2,
+        "Focused user silences lower-value L3 bubble to L0 and tracks focus silence count");
+
+    // 10b. Unauthorized L5 is strictly downgraded to L3
+    var unauthL5 = new PrimeDecision { Category = "app_pair", Level = InteractionLevel.L5_SilentExecute, Decision = "execute_authorized", ExpectedValue = 0.9, InterruptionCost = 0.1 };
+    var gatedL5 = PrimeDecisionEngine.EvaluateAndGate(state, unauthL5, "idle", 0.18, t0, hasExplicitAutomationAuthorization: false);
+    Assert(gatedL5.Level == InteractionLevel.L3_ActionBubble, "Unauthorized L5 silent execution downgrades safely to L3 suggestion");
+
+    // 10c. Malformed JSON degrades safely to L0 silent; valid JSON strips unauthorized resources
+    var badJson = PrimeDecisionEngine.ParseAndValidateDecisionJson("not valid json at all", state, t0);
+    Assert(badJson.Level == InteractionLevel.L0_Silent, "Malformed AI decision JSON degrades safely to L0 silent");
+
+    string aiJson = """
+    {"observations":["打开教材"],"inferred_intent":"复习","confidence":0.85,"decision":"suggest","interaction_level":3,"interruption_cost":0.15,"expected_value":0.85,"message":"要打开笔记吗？","actions":[{"label":"打开 NotebookLM","type":"open_resource","resource_id":"res-nlm"},{"label":"运行恶意脚本","type":"open_resource","resource_id":"fake-unauth"}]}
+    """;
+    var parsedAi = PrimeDecisionEngine.ParseAndValidateDecisionJson(aiJson, state, t0);
+    Assert(parsedAi.Level == InteractionLevel.L3_ActionBubble && parsedAi.Actions.Count == 1 && parsedAi.Actions[0].ResourceId == "res-nlm",
+        "Structured Prime JSON keeps only authorized resource actions and strips unregistered ones");
+
+    // 10d. RepetitionDetector requires 3 distinct episodes & prevents A->B->C->A cycles
+    var det = new RepetitionDetector();
+    PrimeDecision? rep = null;
+    for (int ep = 0; ep < 3; ep++)
+    {
+        var epTime = t0.AddMinutes(ep * 10);
+        det.ObserveAppTransition(state, @"C:\Apps\Reader.exe", epTime);
+        rep = det.ObserveAppTransition(state, @"C:\Apps\Notebook.exe", epTime.AddSeconds(12));
+    }
+    Assert(rep is not null && rep.Card?.CardType == "repetition_offer" && rep.Actions.Count == 3 &&
+           rep.Actions.Any(a => a.Type == "auto_pair_always") && rep.Actions.Any(a => a.Type == "auto_pair_once"),
+        "RepetitionDetector proposes 3-choice [以后自动 / 仅这一次 / 不用] after 3 distinct episodes");
+
+    state.PairRules.Add(new AppPairRule { TriggerPath = @"C:\Apps\A.exe", TargetPath = @"C:\Apps\B.exe" });
+    state.PairRules.Add(new AppPairRule { TriggerPath = @"C:\Apps\B.exe", TargetPath = @"C:\Apps\C.exe" });
+    Assert(RepetitionDetector.WouldCreateCycle(state.PairRules, @"C:\Apps\C.exe", @"C:\Apps\A.exe"),
+        "Cycle guard blocks transitive automation loop C -> A");
+    Assert(!RepetitionDetector.WouldCreateCycle(state.PairRules, @"C:\Apps\C.exe", @"C:\Apps\D.exe"),
+        "Cycle guard permits non-cyclic rule C -> D");
+
+    // 10e. Gentle feedback adaptation: single decline lowers tolerance without permanent ban
+    double tolBefore = state.Adaptation.InterruptionTolerance;
+    PrimeDecisionEngine.ApplyFeedback(state.Adaptation, "reading_note", "decline", t0);
+    Assert(state.Adaptation.InterruptionTolerance < tolBefore && !state.Adaptation.Categories["reading_note"].PermanentlyMuted,
+        "Single decline gently lowers interruption tolerance and cools down without permanent mute");
+
+    // Dynamic card previews build cleanly
+    var bundlePreview = PrimeDecisionEngine.CreateDynamicCardPreview("resource_bundle", state);
+    var choicePreview = PrimeDecisionEngine.CreateDynamicCardPreview("quick_choice", state);
+    Assert(bundlePreview.Card?.CardType == "resource_bundle" && choicePreview.Card?.CardType == "quick_choice" && choicePreview.Card.Choices.Count == 3,
+        "Generates constrained resource_bundle and quick_choice dynamic cards cleanly");
 }
 
 Console.WriteLine($"\n=== Results: {passed} passed, {failed} failed ===");

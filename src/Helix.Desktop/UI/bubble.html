@@ -3,31 +3,35 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Helix 主动询问</title>
+  <title>Helix 主动交互</title>
+  <link rel="icon" href="data:," />
   <style>html,body{background:transparent!important;}</style>
   <link rel="stylesheet" href="common.css" />
   <style>
     body {
-      padding: 14px;
+      padding: 12px;
       background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     .bubble-card {
       width: 100%;
-      height: 100%;
+      max-height: 100%;
       border-radius: 22px;
-      background: linear-gradient(155deg, rgba(28, 41, 64, 0.95), rgba(15, 22, 36, 0.97));
-      border: 1px solid rgba(117, 243, 219, 0.25);
-      box-shadow: 0 12px 30px rgba(4, 9, 22, 0.5);
-      padding: 13px 16px 12px 16px;
+      background: linear-gradient(155deg, rgba(26, 39, 62, 0.96), rgba(14, 21, 35, 0.98));
+      border: 1px solid rgba(117, 243, 219, 0.26);
+      box-shadow: 0 12px 30px rgba(4, 9, 22, 0.54), inset 0 1px 0 rgba(255,255,255,0.08);
+      padding: 13px 16px 14px 16px;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      gap: 9px;
       position: relative;
       overflow: hidden;
-      animation: bubbleIn 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      animation: bubbleIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
     @keyframes bubbleIn {
-      from { opacity: 0; transform: translateY(10px) scale(0.96); }
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
       to   { opacity: 1; transform: translateY(0) scale(1); }
     }
     .bubble-card::before {
@@ -40,48 +44,121 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--text-secondary);
     }
     .b-brand {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       color: #dcf7f1;
       font-weight: 600;
-      letter-spacing: 0.4px;
+      letter-spacing: 0.3px;
     }
-    .b-links {
-      display: flex;
-      gap: 10px;
+    .b-level-tag {
+      font-size: 10px;
+      font-weight: 500;
+      padding: 1px 6px;
+      border-radius: 99px;
+      background: rgba(117, 243, 219, 0.12);
+      border: 1px solid rgba(117, 243, 219, 0.26);
+      color: #9bf5e5;
     }
+    .b-links { display: flex; gap: 10px; }
     .b-link {
-      border: none;
-      background: transparent;
-      color: var(--text-secondary);
-      font-size: 11.5px;
-      cursor: pointer;
+      border: none; background: transparent;
+      color: var(--text-secondary); font-size: 11px; cursor: pointer;
     }
     .b-link:hover { color: #ffffff; }
     .b-title {
       font-size: 13.8px;
       font-weight: 600;
       color: #f3f7ff;
-      line-height: 1.4;
-      margin-top: 6px;
+      line-height: 1.42;
     }
     .b-detail {
-      font-size: 12px;
+      font-size: 11.8px;
       color: var(--text-secondary);
-      margin-top: 3px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      line-height: 1.45;
     }
+    .b-dynamic {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .b-prompt-box {
+      font-size: 12px;
+      color: #e0ecff;
+      padding: 7px 10px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(186, 218, 255, 0.12);
+    }
+    .b-res-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .b-res-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: rgba(117, 243, 219, 0.1);
+      border: 1px solid rgba(117, 243, 219, 0.3);
+      color: #e6fffb;
+      font-size: 11.5px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .b-res-chip.off {
+      opacity: 0.45;
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(186, 218, 255, 0.14);
+    }
+    .b-choice-btn {
+      width: 100%;
+      text-align: left;
+      padding: 7px 10px;
+      border-radius: 11px;
+      border: 1px solid rgba(186, 218, 255, 0.15);
+      background: rgba(255, 255, 255, 0.045);
+      color: #eaf2ff;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .b-choice-btn:hover { background: rgba(117, 243, 219, 0.12); border-color: rgba(117, 243, 219, 0.36); }
+    .b-choice-btn.correct { background: rgba(108, 233, 181, 0.16); border-color: rgba(108, 233, 181, 0.55); color: #e8fff5; }
+    .b-choice-btn.wrong { background: rgba(255, 122, 138, 0.14); border-color: rgba(255, 122, 138, 0.48); color: #ffe3e7; }
+    .b-explain {
+      font-size: 11.5px;
+      color: #d7e8ff;
+      padding: 6px 9px;
+      border-radius: 10px;
+      background: rgba(188, 162, 255, 0.11);
+      border-left: 2px solid var(--human);
+      line-height: 1.45;
+    }
+    .b-comp-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .b-comp-col {
+      padding: 7px 9px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(186, 218, 255, 0.12);
+      font-size: 11.5px;
+    }
+    .b-comp-col strong { color: #eef5ff; display: block; margin-bottom: 4px; }
+    .b-comp-col div { color: var(--text-secondary); font-size: 11px; line-height: 1.4; }
     .b-actions {
       display: flex;
-      gap: 8px;
-      margin-top: 10px;
+      gap: 7px;
+      margin-top: 2px;
     }
     .b-btn {
       flex: 1;
@@ -93,27 +170,29 @@
       font-size: 12px;
       cursor: pointer;
       transition: all 0.15s ease;
+      white-space: nowrap;
     }
-    .b-btn:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+    .b-btn:hover { background: rgba(255, 255, 255, 0.13); color: #fff; }
     .b-btn.primary {
       background: linear-gradient(135deg, #82f3de, #b4a7ff);
       color: #101d32;
       border-color: transparent;
       font-weight: 600;
     }
+    .b-btn.ghost {
+      background: transparent;
+      border-color: rgba(186, 218, 255, 0.1);
+      color: var(--text-secondary);
+    }
     .b-progress {
       position: absolute;
-      left: 16px;
-      right: 16px;
-      bottom: 4px;
-      height: 2px;
-      border-radius: 99px;
+      left: 16px; right: 16px; bottom: 4px;
+      height: 2px; border-radius: 99px;
       background: rgba(255, 255, 255, 0.08);
       overflow: hidden;
     }
     .b-progress-bar {
-      height: 100%;
-      width: 100%;
+      height: 100%; width: 100%;
       background: linear-gradient(90deg, #75f3db, #bca2ff);
       transform-origin: left center;
       transition: transform 0.1s linear;
@@ -122,98 +201,242 @@
 </head>
 <body>
   <div id="card" class="bubble-card">
-    <div>
-      <div class="b-top">
-        <div class="b-brand">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <path d="M7 2c0 5.5 10 5.5 10 10S7 16.5 7 22" stroke="#75f3db" stroke-width="2.4" stroke-linecap="round"/>
-            <path d="M17 2c0 5.5-10 5.5-10 10s10 4.5 10 10" stroke="#bca2ff" stroke-width="2.4" stroke-linecap="round"/>
-          </svg>
-          <span>HELIX</span>
-        </div>
-        <div class="b-links">
-          <button id="btnReply" class="b-link">自由回复</button>
-          <button id="btnWhy" class="b-link">为什么问？</button>
-        </div>
+    <div class="b-top">
+      <div class="b-brand">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+          <path d="M7 2c0 5.5 10 5.5 10 10S7 16.5 7 22" stroke="#75f3db" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M17 2c0 5.5-10 5.5-10 10s10 4.5 10 10" stroke="#bca2ff" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <span>HELIX</span>
+        <span id="bLevel" class="b-level-tag">L3 · 主动建议</span>
       </div>
-      <div id="bTitle" class="b-title">你刚才一直在查医学资料，需要我帮你梳理重点吗？</div>
-      <div id="bDetail" class="b-detail">悬停可暂停倒计时 · 点击直接展开连续对话</div>
+      <div class="b-links">
+        <button id="btnReply" class="b-link">展开聊聊</button>
+        <button id="btnWhy" class="b-link">为什么问？</button>
+      </div>
     </div>
 
-    <div class="b-actions">
-      <button id="btnAccept" class="b-btn primary">展开聊聊</button>
-      <button id="btnLater" class="b-btn">稍后</button>
-      <button id="btnDecline" class="b-btn">不用了</button>
+    <div>
+      <div id="bTitle" class="b-title"></div>
+      <div id="bDetail" class="b-detail"></div>
     </div>
+
+    <div id="bDynamic" class="b-dynamic"></div>
+    <div id="bActions" class="b-actions"></div>
 
     <div class="b-progress"><div id="bar" class="b-progress-bar"></div></div>
   </div>
 
+  <script src="markdown.js"></script>
   <script>
     (() => {
       const isNative = Boolean(window.chrome && window.chrome.webview);
       const card = document.getElementById("card");
+      const bLevel = document.getElementById("bLevel");
       const bTitle = document.getElementById("bTitle");
       const bDetail = document.getElementById("bDetail");
+      const bDynamic = document.getElementById("bDynamic");
+      const bActions = document.getElementById("bActions");
       const btnWhy = document.getElementById("btnWhy");
-      const btnAccept = document.getElementById("btnAccept");
-      const btnLater = document.getElementById("btnLater");
-      const btnDecline = document.getElementById("btnDecline");
       const btnReply = document.getElementById("btnReply");
       const bar = document.getElementById("bar");
 
-      let offer = {
+      const esc = (s) => HelixMarkdown.escapeHtml(s ?? "");
+
+      let decision = {
+        id: "demo",
+        category: "app_pair",
         kindIndex: 0,
-        title: "你刚才一直在查医学资料，需要我帮你梳理重点吗？",
-        detail: "悬停可暂停倒计时 · 点击直接展开连续对话",
-        reason: "这是主动询问的统一视觉预览，不会读取本机记录或改动偏好。",
-        primaryAction: "展开聊聊",
-        secondaryAction: "稍后",
+        level: 3,
+        message: "以后打开系统解剖学教材时，要顺便打开 NotebookLM 吗？",
+        detail: "悬停可暂停倒计时 · 可直接在气泡中完成操作",
+        reason: "连续观察到 3 次相同顺序，未读取窗口正文。",
+        observations: ["打开教材后 45 秒内打开 NotebookLM（3 次）"],
         isPreview: true,
-        triggerAppPath: "",
-        targetAppPath: ""
+        card: {
+          cardType: "repetition_offer",
+          prompt: "触发规律：阅读教材 → 45 秒内打开 NotebookLM（3/3 次）"
+        },
+        actions: [
+          { label: "以后自动", type: "auto_pair_always", style: "primary" },
+          { label: "仅这一次", type: "auto_pair_once", style: "secondary" },
+          { label: "不用", type: "decline", style: "ghost" }
+        ]
       };
+
       let showReason = false;
       let hovered = false;
-      let remainingMs = 8500;
-      const totalMs = 8500;
+      let selectedChoiceId = null;
+      let totalMs = 12000;
+      let remainingMs = totalMs;
 
-      function render() {
-        bTitle.textContent = showReason ? "询问依据" : offer.title;
-        bDetail.textContent = showReason ? offer.reason : offer.detail;
-        btnWhy.textContent = showReason ? "返回建议" : "为什么问？";
-        btnAccept.textContent = offer.primaryAction || "好的";
-        btnLater.textContent = offer.secondaryAction || "稍后";
-        btnDecline.textContent = showReason ? "不再问此类" : "不用了";
-      }
-
-      function respond(choice) {
+      function postBubbleAction(payload) {
         if (isNative) {
           window.chrome.webview.postMessage({
-            action: "bubbleResponse",
-            choice,
-            kindIndex: offer.kindIndex,
-            isPreview: Boolean(offer.isPreview),
-            triggerApp: offer.triggerAppPath || "",
-            targetApp: offer.targetAppPath || "",
-            title: offer.title || ""
+            action: "bubbleAction",
+            decisionId: decision.id || "",
+            category: decision.category || "general",
+            kindIndex: decision.kindIndex ?? 0,
+            isPreview: Boolean(decision.isPreview),
+            triggerApp: decision.triggerAppPath || "",
+            targetApp: decision.targetAppPath || "",
+            title: decision.message || "",
+            reason: decision.reason || "",
+            ...payload
           });
         }
       }
 
+      function renderDynamicCard() {
+        const spec = decision.card;
+        if (showReason) {
+          const obs = (decision.observations || []).map((o) => `• ${esc(o)}`).join("<br>");
+          bDynamic.innerHTML = `<div class="b-prompt-box">${obs || esc(decision.reason)}</div>`;
+          return;
+        }
+        if (!spec || spec.cardType === "none") {
+          bDynamic.innerHTML = "";
+          return;
+        }
+
+        if (spec.cardType === "repetition_offer") {
+          bDynamic.innerHTML = spec.prompt
+            ? `<div class="b-prompt-box">${esc(spec.prompt)}</div>`
+            : "";
+        } else if (spec.cardType === "resource_bundle") {
+          const items = spec.resources || [];
+          bDynamic.innerHTML =
+            (spec.prompt ? `<div class="b-detail">${esc(spec.prompt)}</div>` : "") +
+            `<div class="b-res-list">` +
+            items.map((r, i) =>
+              `<button class="b-res-chip ${r.selected === false ? "off" : ""}" data-toggle-res="${i}">` +
+              `<span>${r.selected === false ? "○" : "✓"}</span><span>${esc(r.title)}</span></button>`
+            ).join("") + `</div>`;
+        } else if (spec.cardType === "quick_choice") {
+          const choices = spec.choices || [];
+          const picked = choices.find((c) => c.id === selectedChoiceId);
+          bDynamic.innerHTML =
+            (spec.prompt ? `<div class="b-prompt-box">${esc(spec.prompt)}</div>` : "") +
+            choices.map((c) => {
+              let cls = "";
+              if (selectedChoiceId) {
+                if (c.isCorrect) cls = "correct";
+                else if (c.id === selectedChoiceId) cls = "wrong";
+              }
+              return `<button class="b-choice-btn ${cls}" data-pick-choice="${esc(c.id)}">${esc(c.label)}</button>`;
+            }).join("") +
+            (picked ? `<div class="b-explain">${picked.isCorrect ? "✓ 回答正确：" : "✕ 提示："}${esc(picked.explanation)}</div>` : "");
+        } else if (spec.cardType === "comparison" && spec.leftOption && spec.rightOption) {
+          const col = (side) =>
+            `<div class="b-comp-col"><strong>${esc(side.title)}</strong>` +
+            (side.pros || []).map((p) => `<div>+ ${esc(p)}</div>`).join("") +
+            (side.cons || []).map((c) => `<div>- ${esc(c)}</div>`).join("") + `</div>`;
+          bDynamic.innerHTML = `<div class="b-comp-grid">${col(spec.leftOption)}${col(spec.rightOption)}</div>`;
+        } else {
+          bDynamic.innerHTML = "";
+        }
+      }
+
+      function render() {
+        const cardType = decision.card && decision.card.cardType ? decision.card.cardType : "none";
+        bLevel.textContent = cardType === "quick_choice" ? "L3 · 认知检验"
+          : cardType === "resource_bundle" ? "L3 · 环境准备"
+          : cardType === "repetition_offer" ? "L3 · 重复动作代办"
+          : "L3 · 主动建议";
+
+        bTitle.textContent = showReason ? "询问依据（客观观察）" : (decision.message || "");
+        bDetail.textContent = showReason ? (decision.reason || "") : (decision.detail || "");
+        btnWhy.textContent = showReason ? "返回建议" : "为什么问？";
+
+        renderDynamicCard();
+
+        if (showReason) {
+          bActions.innerHTML =
+            `<button class="b-btn primary" data-act-type="back">返回</button>` +
+            `<button class="b-btn ghost" data-act-type="never">不再问此类</button>`;
+        } else {
+          const acts = decision.actions && decision.actions.length > 0
+            ? decision.actions
+            : [
+                { label: "展开聊聊", type: "expand_chat", style: "primary" },
+                { label: "稍后", type: "later", style: "secondary" },
+                { label: "不用了", type: "decline", style: "ghost" }
+              ];
+          bActions.innerHTML = acts.map((a, idx) =>
+            `<button class="b-btn ${esc(a.style || "secondary")}" data-act-idx="${idx}">${esc(a.label)}</button>`
+          ).join("");
+        }
+      }
+
+      bDynamic.addEventListener("click", (e) => {
+        const resBtn = e.target.closest("[data-toggle-res]");
+        if (resBtn && decision.card && decision.card.resources) {
+          const item = decision.card.resources[Number(resBtn.dataset.toggleRes)];
+          if (item) {
+            item.selected = item.selected === false;
+            remainingMs = totalMs;
+            render();
+          }
+          return;
+        }
+        const chBtn = e.target.closest("[data-pick-choice]");
+        if (chBtn) {
+          selectedChoiceId = chBtn.dataset.pickChoice;
+          remainingMs = totalMs;
+          render();
+        }
+      });
+
+      bActions.addEventListener("click", (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        if (btn.dataset.actType === "back") {
+          showReason = false;
+          render();
+          return;
+        }
+        if (btn.dataset.actType === "never") {
+          postBubbleAction({ choice: "never", actionType: "never" });
+          return;
+        }
+        const idx = Number(btn.dataset.actIdx);
+        const act = (decision.actions || [])[idx];
+        if (!act) return;
+
+        if (act.type === "open_bundle") {
+          const paths = ((decision.card && decision.card.resources) || [])
+            .filter((r) => r.selected !== false)
+            .map((r) => r.path);
+          postBubbleAction({ choice: "accept", actionType: "open_bundle", paths });
+        } else if (act.type === "open_resource") {
+          postBubbleAction({ choice: "accept", actionType: "open_resource", resourceId: act.resourceId || "", resourcePath: act.resourcePath || "" });
+        } else if (act.type === "auto_pair_always") {
+          postBubbleAction({ choice: "auto_always", actionType: "auto_pair_always", triggerApp: act.triggerPath || decision.triggerAppPath || "", targetApp: act.targetPath || decision.targetAppPath || "" });
+        } else if (act.type === "auto_pair_once") {
+          postBubbleAction({ choice: "once", actionType: "auto_pair_once", triggerApp: act.triggerPath || decision.triggerAppPath || "", targetApp: act.targetPath || decision.targetAppPath || "" });
+        } else if (act.type === "expand_chat") {
+          postBubbleAction({ choice: "reply", actionType: "expand_chat", payload: act.payload || decision.message || "" });
+        } else if (act.type === "later") {
+          postBubbleAction({ choice: "later", actionType: "later" });
+        } else if (act.type === "never") {
+          postBubbleAction({ choice: "never", actionType: "never" });
+        } else {
+          postBubbleAction({ choice: "decline", actionType: act.type });
+        }
+      });
+
       card.addEventListener("mouseenter", () => (hovered = true));
       card.addEventListener("mouseleave", () => (hovered = false));
       btnWhy.addEventListener("click", () => { showReason = !showReason; remainingMs = totalMs; render(); });
-      btnAccept.addEventListener("click", () => respond("accept"));
-      btnLater.addEventListener("click", () => respond("later"));
-      btnDecline.addEventListener("click", () => respond(showReason ? "never" : "decline"));
-      btnReply.addEventListener("click", () => respond("reply"));
+      btnReply.addEventListener("click", () => postBubbleAction({ choice: "reply", actionType: "expand_chat", payload: decision.message || "" }));
 
       if (isNative) {
         window.chrome.webview.addEventListener("message", (ev) => {
-          if (ev.data && ev.data.type === "offer") {
-            offer = ev.data.offer;
+          if (ev.data && ev.data.type === "decision" && ev.data.decision) {
+            decision = ev.data.decision;
             showReason = false;
+            selectedChoiceId = null;
+            totalMs = Math.max(8500, Math.min(25000, (decision.expiresInSeconds || 14) * 1000));
             remainingMs = totalMs;
             render();
           }
@@ -226,9 +449,19 @@
         bar.style.transform = `scaleX(${Math.max(0, remainingMs / totalMs)})`;
         if (remainingMs <= 0) {
           remainingMs = totalMs;
-          if (isNative) respond("ignore");
+          if (isNative) postBubbleAction({ choice: "ignore", actionType: "ignore" });
         }
       }, 100);
+
+      // Expose demo switcher for browser visual verification
+      window.__HELIX_BUBBLE_DEBUG__ = {
+        setDecision: (d) => {
+          decision = d;
+          showReason = false;
+          selectedChoiceId = null;
+          render();
+        }
+      };
 
       render();
       if (isNative) {

@@ -11,6 +11,7 @@ using Helix.Core.Link;
 using Helix.Core.Migration;
 using Helix.Core.Models;
 using Helix.Core.Nexus;
+using Helix.Core.Prime;
 using Helix.Core.Pulse;
 using Helix.Core.Reach;
 using Helix.Core.Sense;
@@ -26,14 +27,15 @@ namespace Helix.Desktop.Services;
 
 /// <summary>
 /// Central coordinator bridging Helix.Core with native Windows capabilities (Sense/Pulse, Link, Reach,
-/// Matter Context, Controlled Action Executor, Unified Authoritative RuntimeStore, Credential Vault,
-/// v0.14.1 migration) and the three Helix UI surfaces:
+/// Matter Context, Controlled Action Executor, Prime L0-L5 Adaptive Engine, RepetitionDetector,
+/// Unified Authoritative RuntimeStore, Credential Vault, v0.14.1 migration) and the three Helix UI surfaces:
 /// Gate (DNA + Input + Chat), Settings Center, and Proactive Inquiry Bubble.
 /// </summary>
 public sealed class HelixAppController : IDisposable
 {
     private readonly HelixStore _store;
     private readonly PulseEngine _pulse = new();
+    private readonly RepetitionDetector _repetition = new();
     private readonly NexusChatClient _chatClient = new();
     private readonly HelixRuntimeStore _runtime = new();
     private readonly WindowsActionEnvironment _actionEnv = new();
@@ -281,15 +283,47 @@ public sealed class HelixAppController : IDisposable
 
     public void ShowBubble(ProactiveOffer offer)
     {
+        ShowDecision(PrimeDecisionEngine.FromProactiveOffer(offer, State));
+    }
+
+    public void ShowDecision(PrimeDecision decision)
+    {
+        if (decision.Level == InteractionLevel.L0_Silent || decision.Decision == "silent")
+            return;
+
+        if (decision.Level == InteractionLevel.L1_VisualHint)
+        {
+            GateWindow?.PostToWeb(new { type = "dnaHint", level = 1, text = decision.Message });
+            return;
+        }
+
+        if (decision.Level == InteractionLevel.L2_Whisper)
+        {
+            GateWindow?.PostToWeb(new { type = "dnaHint", level = 2, text = decision.Message });
+            return;
+        }
+
+        if (decision.Level == InteractionLevel.L4_DeepCollab)
+        {
+            GateWindow?.WakeAndOpenChat(prefill: decision.Message);
+            return;
+        }
+
+        // L3: Adaptive Proactive Inquiry / Dynamic Card Bubble
         Application.Current.Dispatcher.Invoke(() =>
         {
-            if (_isGateExpanded && !offer.IsPreview) return;
+            if (_isGateExpanded && !decision.IsPreview) return;
+            if (!decision.IsPreview)
+            {
+                State.Adaptation.SuggestionsShownCount++;
+                SaveState();
+            }
             if (BubbleWindow is null || !BubbleWindow.IsLoaded)
             {
                 BubbleWindow = new BubbleWindow(this);
                 BubbleWindow.Closed += (_, _) => BubbleWindow = null;
             }
-            BubbleWindow.ShowOffer(offer, GateWindow);
+            BubbleWindow.ShowDecision(decision, GateWindow);
         });
     }
 
@@ -320,6 +354,8 @@ public sealed class HelixAppController : IDisposable
             activeMatterId = State.ActiveMatterId,
             recentContextSnapshots = State.RecentContextSnapshots.TakeLastCompat(8).ToList(),
             recentActionRuns = State.RecentActionRuns.TakeLastCompat(8).ToList(),
+            adaptation = State.Adaptation,
+            automationLogs = State.AutomationLogs.TakeLastCompat(12).ToList(),
             senseCapabilities = SenseCapabilityRegistry.EvaluateCapabilities(State.Config, _pulse.LastExternalSnapshot.Valid),
             startupMilestones = StartupTracer.GetSnapshot(),
             runtime = snap,
@@ -598,13 +634,26 @@ public sealed class HelixAppController : IDisposable
             }
 
             case "previewOffer":
-                ShowBubble(PulseEngine.CreatePreviewOffer());
+                ShowDecision(PrimeDecisionEngine.CreateDynamicCardPreview("repetition_offer", State));
                 break;
+
+            case "previewDynamicCard":
+            {
+                string cardKind = root.TryGetProperty("cardKind", out var ck) ? ck.GetString() ?? "repetition_offer" : "repetition_offer";
+                ShowDecision(PrimeDecisionEngine.CreateDynamicCardPreview(cardKind, State));
+                break;
+            }
 
             case "resetProactiveLearning":
                 _pulse.ResetFeedbackLearning(State.Config);
+                _repetition.Reset();
+                State.Adaptation = new UserAdaptationProfile();
                 SaveState();
                 BroadcastState();
+                break;
+
+            case "bubbleAction":
+                HandleBubbleAction(root);
                 break;
 
             case "bubbleResponse":
@@ -1254,48 +1303,107 @@ public sealed class HelixAppController : IDisposable
         BroadcastState();
     }
 
-    private void HandleBubbleResponse(JsonElement root)
+    private void HandleBubbleAction(JsonElement root)
     {
         string choice = root.TryGetProperty("choice", out var c) ? c.GetString() ?? "ignore" : "ignore";
+        string actionType = root.TryGetProperty("actionType", out var at) ? at.GetString() ?? "" : "";
+        string category = root.TryGetProperty("category", out var cat) ? cat.GetString() ?? "general" : "general";
         int kindIndex = root.TryGetProperty("kindIndex", out var k) ? k.GetInt32() : 0;
         bool isPreview = root.TryGetProperty("isPreview", out var p) && p.GetBoolean();
         string triggerApp = root.TryGetProperty("triggerApp", out var ta) ? ta.GetString() ?? "" : "";
         string targetApp = root.TryGetProperty("targetApp", out var tb) ? tb.GetString() ?? "" : "";
-        string title = root.TryGetProperty("title", out var ti) ? ti.GetString() ?? "" : "";
+        string payload = root.TryGetProperty("payload", out var pl) ? pl.GetString() ?? "" : "";
+        string reason = root.TryGetProperty("reason", out var rs) ? rs.GetString() ?? "" : "";
 
         HideBubble();
+
         if (!isPreview)
         {
-            _pulse.RecordFeedback(State.Config, kindIndex, choice);
+            _pulse.RecordFeedback(State.Config, kindIndex, choice == "auto_always" || choice == "once" ? "accept" : choice);
+            PrimeDecisionEngine.ApplyFeedback(State.Adaptation, category, choice, DateTimeOffset.UtcNow);
             SaveState();
+            BroadcastState();
         }
 
-        if (choice == "accept")
+        if (actionType == "open_bundle" && root.TryGetProperty("paths", out var pathsEl) && pathsEl.ValueKind == JsonValueKind.Array)
         {
-            if (isPreview || kindIndex == 1 || kindIndex == 3)
+            var paths = pathsEl.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            int opened = 0;
+            foreach (string path in paths)
             {
-                GateWindow?.WakeAndOpenChat(prefill: isPreview ? "帮我梳理刚才正在看的资料重点" : $"关于「{title}」，帮我整理一下");
+                // Strictly verify against authorized LinkResource catalog (or safe preview URLs)
+                bool authorized = State.Resources.Any(r => r.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) ||
+                                  (isPreview && LinkCatalogService.IsWebsite(path));
+                if (authorized && TryLaunchSilent(path))
+                    opened++;
             }
-            else if (kindIndex == 0 && !string.IsNullOrEmpty(triggerApp) && !string.IsNullOrEmpty(targetApp))
+            if (!isPreview)
             {
+                State.Adaptation.ManualStepsSavedCount += opened;
+                SaveState();
+            }
+            GateWindow?.PostToWeb(new { type = "dnaHint", level = 2, text = $"已直接在气泡中为你打开 {opened}/{paths.Count} 项资源" });
+            return;
+        }
+
+        if (actionType == "open_resource")
+        {
+            string resPath = root.TryGetProperty("resourcePath", out var rp) ? rp.GetString() ?? "" : "";
+            string resId = root.TryGetProperty("resourceId", out var rid) ? rid.GetString() ?? "" : "";
+            var authorized = State.Resources.FirstOrDefault(r =>
+                (!string.IsNullOrEmpty(resId) && r.Id == resId) ||
+                (!string.IsNullOrEmpty(resPath) && r.Path.Equals(resPath, StringComparison.OrdinalIgnoreCase)));
+            if (authorized is not null)
+                ExecuteOpenPath(authorized.Path, authorized.Id, collapseAfter: false);
+            return;
+        }
+
+        if (actionType == "auto_pair_always")
+        {
+            if (isPreview)
+            {
+                GateWindow?.PostToWeb(new { type = "dnaHint", level = 2, text = "预览：正式场景下点击「以后自动」才会建立可控自动化规则" });
+                return;
+            }
+            if (!string.IsNullOrEmpty(triggerApp) && !string.IsNullOrEmpty(targetApp))
+            {
+                if (RepetitionDetector.WouldCreateCycle(State.PairRules, triggerApp, targetApp))
+                {
+                    GateWindow?.PostToWeb(new { type = "dnaHint", level = 2, text = "检测到规则会形成循环触发，已拦截建立" });
+                    return;
+                }
                 State.PairRules.Add(new AppPairRule
                 {
                     TriggerPath = triggerApp,
                     TargetPath = targetApp,
                     TriggerName = LinkCatalogService.CleanDisplayName(triggerApp),
                     TargetName = LinkCatalogService.CleanDisplayName(targetApp),
-                    Mode = "persistent"
+                    Mode = "persistent",
+                    TriggerReason = string.IsNullOrWhiteSpace(reason) ? "用户明确授权重复动作代办" : reason
                 });
                 SaveState();
                 BroadcastState();
-                GateWindow?.PostToWeb(new { type = "toast", text = "已建立自动配对规则，可在设置中心 → 自动化随时暂停或撤销" });
+                GateWindow?.PostToWeb(new { type = "dnaHint", level = 2, text = "已建立自动代办规则，可在设置中心 → 自动化随时暂停或撤销" });
             }
+            return;
         }
-        else if (choice == "reply")
+
+        if (actionType == "auto_pair_once")
         {
-            GateWindow?.WakeAndOpenChat(prefill: "");
+            // Explicit single-run: NEVER becomes permanent automation!
+            if (!isPreview && !string.IsNullOrEmpty(targetApp))
+                TryLaunchSilent(targetApp);
+            GateWindow?.PostToWeb(new { type = "dnaHint", level = 2, text = isPreview ? "预览：「仅这一次」不会建立永久自动规则" : "已仅执行这一次，未建立永久自动规则" });
+            return;
+        }
+
+        if (actionType == "expand_chat" || choice == "reply")
+        {
+            GateWindow?.WakeAndOpenChat(prefill: payload);
         }
     }
+
+    private void HandleBubbleResponse(JsonElement root) => HandleBubbleAction(root);
 
     private void OnPulseTick()
     {
@@ -1316,31 +1424,54 @@ public sealed class HelixAppController : IDisposable
 
         string title = State.Config.WindowTitleEnabled ? Win32Interop.GetWindowTitle(fg) : "";
         uint idle = Win32Interop.GetIdleMilliseconds();
+        var nowUtc = DateTimeOffset.UtcNow;
 
-        // 1. Evaluate active App-Pair auto-delegation rules
+        // 1. L5 Silent Authorized Execution: Evaluate active App-Pair auto-delegation rules
         var triggeredRule = _pulse.EvaluateAppPairs(
             State.PairRules, exe, pid, Win32Interop.HasVisibleWindowForExe);
         if (triggeredRule is not null)
         {
-            TryLaunchSilent(triggeredRule.TargetPath);
+            bool launched = TryLaunchSilent(triggeredRule.TargetPath);
+            triggeredRule.LastTriggeredUtc = nowUtc;
+            State.AutomationLogs.Add(new AutomationExecutionLog
+            {
+                TimestampUtc = nowUtc,
+                RuleId = triggeredRule.Id,
+                TriggerName = triggeredRule.TriggerName,
+                TargetName = triggeredRule.TargetName,
+                Outcome = launched ? "launched" : "failed",
+                Reason = triggeredRule.TriggerReason
+            });
+            if (State.AutomationLogs.Count > 30)
+                State.AutomationLogs.RemoveRange(0, State.AutomationLogs.Count - 30);
+
+            if (launched)
+            {
+                State.Adaptation.ActionsAutomatedCount++;
+                State.Adaptation.ManualStepsSavedCount++;
+            }
             if (triggeredRule.Mode == "once")
                 State.PairRules.Remove(triggeredRule);
             SaveState();
         }
 
-        // 2. Observe activity & update pre-wake snapshot + proactive candidate
-        var nowUtc = DateTimeOffset.UtcNow;
+        // 2. Observe activity & update pre-wake snapshot + candidate offers
         var offer = _pulse.ObserveSample(
             State.Config, State.PairRules, exe, title, idle, nowUtc, isFull);
 
-        // 3. Publish real perception state to authoritative RuntimeStore ONLY when meaningful state changes
+        // 3. Observe ordered repetition patterns (3+ distinct episodes -> explicit 3-choice authorization)
+        var repetitionDecision = _repetition.ObserveAppTransition(State, exe, nowUtc);
+
+        // 4. Compute focus state & interruption cost and publish to authoritative RuntimeStore on real changes
         var snap = _pulse.LastExternalSnapshot;
+        string focusState = "unknown";
+        double interruptionCost = 0.5;
         if (snap.Valid)
         {
-            string focusState = idle >= (uint)Math.Max(1500, State.Config.FocusPauseMs)
+            focusState = idle >= (uint)Math.Max(1500, State.Config.FocusPauseMs)
                 ? "idle"
                 : (snap.SteadySeconds >= 20 ? "focused" : "transitioning");
-            double interruptionCost = focusState == "focused" ? 0.82 : (focusState == "transitioning" ? 0.45 : 0.18);
+            interruptionCost = focusState == "focused" ? 0.82 : (focusState == "transitioning" ? 0.45 : 0.18);
             string pKey = $"{snap.AppName}|{focusState}";
             if (pKey != _lastPublishedPerceptionKey)
             {
@@ -1362,49 +1493,60 @@ public sealed class HelixAppController : IDisposable
                     });
                 if (canPulsePerceive)
                 {
-                    // Return to calm Idle after emitting the real single perception pulse
                     _runtime.TrySetPhase(HelixPhase.Idle, "sense_pulse", "感知事件记录完成");
                 }
             }
         }
 
-        if (offer is not null && !_isGateExpanded && BubbleWindow is null)
+        // 5. Route candidate decision through L0–L5 PrimeDecisionEngine (focus + cost + cooldown gated!)
+        PrimeDecision? candidate = repetitionDecision
+            ?? (offer is not null ? PrimeDecisionEngine.FromProactiveOffer(offer, State) : null);
+
+        if (candidate is not null && !_isGateExpanded && BubbleWindow is null)
         {
+            var gated = PrimeDecisionEngine.EvaluateAndGate(State, candidate, focusState, interruptionCost, nowUtc);
+            if (gated.Level == InteractionLevel.L0_Silent)
+                return;
+
             if (State.Config.AiProactiveEnabled && !string.IsNullOrEmpty(_apiKey) &&
-                (DateTimeOffset.UtcNow - _lastAiProactiveCheck).TotalMinutes >= 10)
+                gated.Level == InteractionLevel.L3_ActionBubble &&
+                (nowUtc - _lastAiProactiveCheck).TotalMinutes >= 10)
             {
-                _lastAiProactiveCheck = DateTimeOffset.UtcNow;
-                _ = AssessAndShowOfferAsync(offer);
+                _lastAiProactiveCheck = nowUtc;
+                _ = AssessAndShowDecisionAsync(gated, focusState, interruptionCost);
             }
             else
             {
-                ShowBubble(offer);
+                ShowDecision(gated);
             }
         }
     }
 
-    private async Task AssessAndShowOfferAsync(ProactiveOffer candidate)
+    private async Task AssessAndShowDecisionAsync(PrimeDecision candidate, string focusState, double interruptionCost)
     {
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-            var ai = await _chatClient.AssessProactiveAsync(
+            var ai = await _chatClient.AssessPrimeDecisionAsync(
                 State.Config.Endpoint,
                 _apiKey,
                 State.Config.Model,
-                candidate.Kind,
+                State,
                 candidate.Reason,
+                focusState,
+                interruptionCost,
                 cts.Token);
 
             if (ai is not null)
             {
-                if (!ai.ShouldAsk) return;
-                if (!string.IsNullOrWhiteSpace(ai.Question)) candidate.Title = ai.Question;
+                if (ai.Level == InteractionLevel.L0_Silent || ai.Decision == "silent") return;
+                if (!string.IsNullOrWhiteSpace(ai.Message)) candidate.Message = ai.Message;
                 if (!string.IsNullOrWhiteSpace(ai.Detail)) candidate.Detail = ai.Detail;
+                if (ai.Level < candidate.Level) candidate.Level = ai.Level;
             }
         }
         catch { }
-        ShowBubble(candidate);
+        ShowDecision(candidate);
     }
 
     private static string MaskKey(string key)

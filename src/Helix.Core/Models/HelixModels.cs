@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Helix.Core.Actions;
 using Helix.Core.Context;
+using Helix.Core.Prime;
 
 namespace Helix.Core.Models;
 
@@ -17,6 +18,8 @@ public sealed class HelixState
     public string? ActiveMatterId { get; set; }
     public List<ContextSnapshot> RecentContextSnapshots { get; set; } = new();
     public List<ActionRun> RecentActionRuns { get; set; } = new();
+    public UserAdaptationProfile Adaptation { get; set; } = new();
+    public List<AutomationExecutionLog> AutomationLogs { get; set; } = new();
     public MigrationSummary? Migration { get; set; }
 }
 
@@ -135,6 +138,8 @@ public sealed class AppPairRule
     public bool Paused { get; set; } = false;
     public int LaunchedCount { get; set; } = 0;
     public int SkippedCount { get; set; } = 0;
+    public string TriggerReason { get; set; } = "";
+    public DateTimeOffset? LastTriggeredUtc { get; set; }
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
