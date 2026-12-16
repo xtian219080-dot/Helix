@@ -20,7 +20,7 @@ public sealed partial class HelixAppController
     private static M.Brush Ink(string hex) => (M.Brush)new M.BrushConverter().ConvertFromString(hex)!;
     private static W.TextBlock Label(string s, string color="#DEEBFA", double size=14) =>
         new() { Text=s, Foreground=Ink(color), FontSize=size, TextWrapping=TextWrapping.Wrap, Margin=new Thickness(5,4,5,4) };
-    private static W.Button Btn(string text, Action act)
+    private W.Button Btn(string text, Action act)
     {
         var b=new W.Button {Content=text,Background=Ink("#223750"),Foreground=Ink("#B1F7EA"), BorderThickness=new Thickness(0),
             Margin=new Thickness(3),Padding=new Thickness(10,6,10,6),Cursor=System.Windows.Input.Cursors.Hand};
@@ -40,7 +40,18 @@ public sealed partial class HelixAppController
         header.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2)FoldCard();else if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed)card?.DragMove();};
         void Tool(string t,Action f){var b=Btn(t,f);W.DockPanel.SetDock(b,W.Dock.Right);header.Children.Add(b);}
         Tool("×",()=>card?.Close()); Tool("⇅",FoldCard);
-        heading=Label("⨝   HELIX    /    PULSE","#83F5DB",15);
+        var dna=new W.Canvas {Width=30,Height=30,Margin=new Thickness(3)};
+        for(int i=0;i<2;i++){
+            var line=new System.Windows.Shapes.Polyline {Stroke=Ink(i==0?"#75F6DD":"#C9ABFF"),StrokeThickness=2.2};
+            for(int y=0;y<=28;y++){
+                double dx=8*Math.Sin(y*Math.PI/14);
+                line.Points.Add(new System.Windows.Point(14+(i==0?dx:-dx),y+1));
+                if(i==0 && y%4==2)dna.Children.Add(new System.Windows.Shapes.Line{X1=14-dx,X2=14+dx,Y1=y+1,Y2=y+1,Stroke=Ink("#749BAD"),StrokeThickness=1});
+            }
+            dna.Children.Add(line);
+        }
+        header.Children.Add(dna);
+        heading=Label("HELIX    /    PULSE","#83F5DB",15);
         header.Children.Add(heading);
         W.DockPanel.SetDock(header,W.Dock.Top);dock.Children.Add(header);
         body=new W.StackPanel();
@@ -68,7 +79,7 @@ public sealed partial class HelixAppController
         if(card==null || body==null || heading==null || !card.Dispatcher.CheckAccess())return;
         var surface=State.ActiveFocusSurface;
         var tasks=surface?.Blocks.SelectMany(b=>b.Items).ToList();
-        heading.Text=folded ? "⨝  "+(tasks?.Count>0 ? $"{tasks.Count(x=>x.Done)} / {tasks.Count}" : "Pulse") : "⨝   HELIX    /    PULSE";
+        heading.Text=folded ? ""+(tasks?.Count>0 ? $"{tasks.Count(x=>x.Done)} / {tasks.Count}" : "Pulse") : "HELIX    /    PULSE";
         if(folded)return;
         bool typing=query.IsKeyboardFocused;
         int caret=query.CaretIndex;
@@ -76,7 +87,7 @@ public sealed partial class HelixAppController
         void Add(UIElement x)=>body.Children.Add(x);
         void Row(params W.Button[] buttons){var row=new W.WrapPanel();foreach(var b in buttons)row.Children.Add(b);Add(row);}
         if(hint.Length>0)Add(Label(hint,"#86EFDA",13));
-        var matter=MatterContextAssembler.GetActiveMatter(State);
+        var matter=State.Matters.FirstOrDefault(m=>m.Id==State.ActiveMatterId);
         Add(Label(surface?.Title ?? matter?.Title ?? "当前任务","#C9B7FF",17));
         if(surface!=null)foreach(var block in surface.Blocks){
             if(block.Heading.Length>0)Add(Label(block.Heading,"#98DCD8"));

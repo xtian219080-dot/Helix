@@ -81,6 +81,10 @@ public sealed partial class HelixAppController : IDisposable
         _runtime.Changed += OnRuntimeStateChanged;
 
         State = InitializeOrMigrateState(localAppData);
+        if (State.Version != "0.20.0-preview" && State.ActiveMatterId=="matter-helix-next" &&
+            !State.Sessions.Any(s=>s.MatterId==State.ActiveMatterId) &&
+            !State.HandoffRecords.Any(h=>h.MatterId==State.ActiveMatterId))
+            State.ActiveMatterId=null;
         State.Version = "0.20.0-preview";
         MatterContextAssembler.EnsureDefaultMatters(State);
         SessionManager.EnsureSessionsInitialized(State);
@@ -2031,7 +2035,12 @@ public sealed partial class HelixAppController : IDisposable
         if (!updated.PulseEnabled)
             _pulse.Reset();
 
+        updated.WatchCourses=State.Config.WatchCourses;
+        updated.WatchMedia=State.Config.WatchMedia;
+        updated.WatchCopies=State.Config.WatchCopies;
+        updated.WatchSwitches=State.Config.WatchSwitches;
         State.Config = updated;
+        ConfigureSensors();
         SaveState();
         BroadcastState();
     }

@@ -671,6 +671,13 @@ Console.WriteLine("\n=== 12. v0.18 Resource Coordinator Dispatch, Universal Hand
     Assert(pending is not null && pending.Id == handoffRec.Id,
         "DetectPendingReturn identifies recent dispatched handoff ready for return check-in");
 
+    var previousDigest = handoffRec.OutboundDigest;
+    handoffRec.OutboundDigest = ActionExecutor.ComputeSha256Hex("outbound");
+    var echo = Helix.Core.Dispatch.ResourceDispatchEngine.DistillReturnAndSuggestNext(state, handoffRec, " outbound ", DateTimeOffset.UtcNow);
+    Assert(!echo.Ok && handoffRec.Status=="dispatched","Reject outbound digest before mutating handoff");
+    handoffRec.OutboundDigest = previousDigest;
+    var echoMarker = Helix.Core.Dispatch.ResourceDispatchEngine.DistillReturnAndSuggestNext(state, handoffRec, "【来自 Helix 的上下文接力 → Gemini】abc", DateTimeOffset.UtcNow);
+    Assert(!echoMarker.Ok && handoffRec.Status=="dispatched","Reject legacy prompt marker");
     var distilled = Helix.Core.Dispatch.ResourceDispatchEngine.DistillReturnAndSuggestNext(
         state, handoffRec, "皮质脊髓侧束占80%在延髓锥体交叉，脊髓半切致同侧损伤平面以下硬瘫。", DateTimeOffset.UtcNow);
     Assert(distilled.Ok && handoffRec.Status == "distilled" &&
@@ -678,6 +685,13 @@ Console.WriteLine("\n=== 12. v0.18 Resource Coordinator Dispatch, Universal Hand
         "DistillReturnAndSuggestNext persists concise takeaway into linked Matter and marks HandoffRecord distilled");
     Assert(distilled.NextRecommendation is not null && distilled.NextRecommendation.ResourceTitle == "NotebookLM",
         "After Gemini (understand), recommends NotebookLM (organize) as rational next resource step");
+
+    Assert(!Helix.Core.Dispatch.ResourceDispatchEngine.DistillReturnAndSuggestNext(state,handoffRec,"重复写入",DateTimeOffset.UtcNow).Ok,"Reject duplicate returns");
+    var devRecord = new Helix.Core.Dispatch.HandoffRecord { MatterTitle="Helix 开发", ResourceTitle="Gemini.exe" };
+    var devState = new HelixState {Resources=state.Resources};
+    var devResult = Helix.Core.Dispatch.ResourceDispatchEngine.DistillReturnAndSuggestNext(devState,devRecord,"测试已通过，需要打包。",DateTimeOffset.UtcNow);
+    Assert(devResult.Ok && devRecord.ResourceTitle=="Gemini" && devResult.NextRecommendation?.ResourceTitle!="NotebookLM","Development return avoids textbook routing");
+    Assert(!devState.Config.WatchSwitches && !devState.Config.WatchCopies && !devState.Config.WatchMedia && !devState.Config.WatchCourses,"New sensors start disabled");
 
     // Next context assembly now carries the distilled takeaway honestly!
     var ctxSynced = MatterContextAssembler.AssembleContext(state, "下一步怎么做", null, DateTimeOffset.Now, forcedMatter: matter);

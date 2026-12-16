@@ -123,8 +123,8 @@ public sealed partial class HelixAppController
         CheckFile(moved);File.Move(moved,original);moved=null;Notice("已移回原位置。");
     }
     private void AppendNote(){
-        var matter=MatterContextAssembler.GetActiveMatter(State);
-        var record=State.HandoffRecords.Where(r=>r.Status=="distilled" && (matter==null || r.MatterId==matter.Id)).OrderByDescending(r=>r.ReturnedAtUtc).FirstOrDefault();
+        var matter=State.Matters.FirstOrDefault(m=>m.Id==State.ActiveMatterId);
+        var record=State.HandoffRecords.Where(r=>r.Status=="distilled" && (matter==null ? string.IsNullOrEmpty(r.MatterId) : r.MatterId==matter.Id)).OrderByDescending(r=>r.ReturnedAtUtc).FirstOrDefault();
         if(record==null){Notice("当前还没有已归档的接力结论。");return;}
         var dialog=new Microsoft.Win32.SaveFileDialog{Filter="Markdown|*.md",DefaultExt=".md",FileName="Helix.md",OverwritePrompt=false,Title="追加最新结论到 Markdown（保留原文）"};
         if(dialog.ShowDialog(card)!=true)return;
