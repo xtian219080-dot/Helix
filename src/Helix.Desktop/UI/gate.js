@@ -170,7 +170,7 @@
   let quotedText = "";
 
   let morphT = 0;
-  let hintUntil = 0;
+  let hintUntil = 0, visualUntil=0;
   const openCard = () => sendToHost({action:"showPulseCard",detach:mode!=="idle"});
   idleOverlay.addEventListener("contextmenu", e => { e.preventDefault(); sendToHost({action:"openSettings",tab:"general"}); });
   let targetMorphT = 0;
@@ -1580,7 +1580,7 @@
 
       case "actionExecuted":
         showToast(msg.text || "已执行");
-        if (msg.collapse) setTimeout(() => startSmoothCollapse(), 520);
+        if (msg.collapse) setTimeout(() => {if(!promptInput.value && !attachments.length) startSmoothCollapse();}, 1700);
         break;
 
       case "toast":
@@ -1590,6 +1590,7 @@
       case "pulseStop":
         hintUntil=0;idleOverlay.title="点击输入 · 右键设置";break;
       case "pulseOpening":
+        if(msg.visualOnly){visualUntil=performance.now()+1800;break;}
         hintUntil=performance.now()+15000;
         idleOverlay.title=msg.text+" · 点击打开浮卡";
         setTimeout(()=>{if(performance.now()>=hintUntil) idleOverlay.title="点击输入 · 右键设置";},15100);
@@ -1925,7 +1926,7 @@
       const a = phase + u * turns;
       const tip = Math.sin(u * Math.PI);
       const env = 0.72 + 0.28 * Math.pow(tip, 0.35);
-      const left = hintUntil-performance.now();
+      const left = Math.max(hintUntil,visualUntil)-performance.now();
       const opening = mode==="idle" && left>0 ? Math.min(1,left/600,(15000-left)/600) : 0;
       const part = Math.max(0,(u-0.70)/0.30)*opening;
       const x = Math.sin(a)*amp*env*(1-part)+part*amp*(0.92+0.18*Math.sin(performance.now()/560));

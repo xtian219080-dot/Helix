@@ -104,7 +104,11 @@ public sealed partial class HelixAppController
             return Win32Interop.SetWindowPos(h,IntPtr.Zero,x,area.Top,w,area.Height,0x14);
         }
         int half=area.Width/2;
-        Notice(Place(prior,area.Left,half) && Place(recent,area.Left+half,area.Width-half)?"已请求左右分屏":"窗口不允许调整位置。");
+        bool a=Place(prior,area.Left,half),b=Place(recent,area.Left+half,area.Width-half);
+        bool Fits(IntPtr hwnd,int x,int w)=>Win32Interop.GetWindowRect(hwnd,out var r) && Math.Abs(r.Left-x)<=12 && Math.Abs(r.Right-x-w)<=12 &&
+            Math.Abs(r.Top-area.Top)<=12 && Math.Abs(r.Bottom-area.Bottom)<=12;
+        Notice(a && b && Fits(prior,area.Left,half) && Fits(recent,area.Left+half,area.Width-half)
+            ?"已验证两个窗口左右并排":a && b?"已请求分屏，尚未确认最终位置":a || b?"仅一个窗口接受调整":"窗口不允许调整位置。");
     }
     private static void CheckFile(string path){
         if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException("跳过链接文件");

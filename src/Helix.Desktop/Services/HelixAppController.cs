@@ -81,7 +81,7 @@ public sealed partial class HelixAppController : IDisposable
         _runtime.Changed += OnRuntimeStateChanged;
 
         State = InitializeOrMigrateState(localAppData);
-        if (State.Version != "0.20.0-preview" && State.ActiveMatterId=="matter-helix-next" &&
+        if (State.Version != "0.21.0-preview" && State.Version != "0.20.0-preview" && State.ActiveMatterId=="matter-helix-next" &&
             !State.Sessions.Any(s=>s.MatterId==State.ActiveMatterId) &&
             !State.HandoffRecords.Any(h=>h.MatterId==State.ActiveMatterId))
             State.ActiveMatterId=null;
@@ -363,6 +363,7 @@ public sealed partial class HelixAppController : IDisposable
         }
 
         // L3: Adaptive Proactive Inquiry / Dynamic Card / Cognitive Hook Bubble
+        if(!decision.IsPreview) GateWindow?.PostToWeb(new{type="pulseOpening",text="有一项建议",visualOnly=true});
         _lastBubbleDecision = decision;
         Application.Current.Dispatcher.Invoke(() =>
         {
@@ -1673,8 +1674,8 @@ public sealed partial class HelixAppController : IDisposable
 
                     if (LinkCatalogService.IsWebsite(target))
                     {
-                        TryLaunchSilent(target);
-                        return (new AdaptiveBlock { Kind = "status", Heading = "打开网页", Body = $"✓ 已发起打开 {target}", Tone = "success" }, null);
+                        bool sentRequest=TryLaunchSilent(target);
+                        return (new AdaptiveBlock { Kind = "status", Heading = "打开网页", Body = (sentRequest?"已请求打开 ":"打开失败 ")+DisplayTarget(target), Tone = sentRequest?"info":"error" }, null);
                     }
                     return (new AdaptiveBlock { Kind = "status", Heading = "未找到对应资源", Body = $"在已扫描的应用、文档和书签中未找到「{target}」。", Tone = "warning" }, null);
                 }
@@ -1768,8 +1769,8 @@ public sealed partial class HelixAppController : IDisposable
                     ExecuteOpenPath(hit.Path, hit.Id, collapseAfter: false);
                 else if (LinkCatalogService.IsWebsite(target) || (LinkCatalogService.IsLocalWindowsPath(target) && File.Exists(target)))
                 {
-                    TryLaunchSilent(target);
-                    GateWindow?.PostToWeb(new { type = "toast", text = $"已打开 {LinkCatalogService.CleanDisplayName(target)}" });
+                    bool sentRequest=TryLaunchSilent(target);
+                    GateWindow?.PostToWeb(new { type = "toast", text = (sentRequest?"已请求打开 ":"打开失败 ")+DisplayTarget(target) });
                 }
                 else
                     GateWindow?.PostToWeb(new { type = "toast", text = $"未找到资源「{target}」" });
@@ -1873,7 +1874,9 @@ public sealed partial class HelixAppController : IDisposable
             Win32Interop.FocusExistingWindowForExe(path))
         {
             RecordResourceUse(path, resourceId);
-            if (collapseAfter) GateWindow?.PostToWeb(new { type = "actionExecuted", text = $"已切换到 {LinkCatalogService.CleanDisplayName(path)}", collapse = true });
+            string switched="已切换到 "+DisplayTarget(path);
+            RecordPulse(switched);
+            GateWindow?.PostToWeb(new { type = "actionExecuted", text = switched, collapse = collapseAfter });
             return;
         }
 
@@ -2228,9 +2231,8 @@ public sealed partial class HelixAppController : IDisposable
         if (actionType == "auto_pair_once")
         {
             // Explicit single-run: NEVER becomes permanent automation!
-            if (!isPreview && !string.IsNullOrEmpty(targetApp))
-                TryLaunchSilent(targetApp);
-            GateWindow?.PostToWeb(new { type = "dnaHint", level = 2, text = isPreview ? "预览：「仅这一次」不会建立永久自动规则" : "已仅执行这一次，未建立永久自动规则" });
+            bool sentOnce=!isPreview && !string.IsNullOrEmpty(targetApp) && TryLaunchSilent(targetApp);
+            GateWindow?.PostToWeb(new { type = "dnaHint", level = 2, text = isPreview ? "预览：「仅这一次」不会建立永久自动规则" : (sentOnce?"已请求打开 ":"未能打开 ")+DisplayTarget(targetApp) });
             return;
         }
 
