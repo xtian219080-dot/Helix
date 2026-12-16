@@ -85,7 +85,7 @@ public sealed partial class HelixAppController : IDisposable
             !State.Sessions.Any(s=>s.MatterId==State.ActiveMatterId) &&
             !State.HandoffRecords.Any(h=>h.MatterId==State.ActiveMatterId))
             State.ActiveMatterId=null;
-        State.Version = "0.21.0-preview";
+        State.Version = "0.22.0-alpha";
         MatterContextAssembler.EnsureDefaultMatters(State);
         SessionManager.EnsureSessionsInitialized(State);
         ResourceDispatchEngine.EnrichKnownResourceProfiles(State);
@@ -410,6 +410,7 @@ public sealed partial class HelixAppController : IDisposable
         {
             version = State.Version,
             pulseHistory = State.PulseHistory,
+            senseCalls = State.SenseDay==DateTime.Now.ToString("yyyy-MM-dd")?State.SenseCalls:0,
             config = State.Config,
             hasApiKey = !string.IsNullOrWhiteSpace(_apiKey),
             apiKeyMask = MaskKey(_apiKey),
@@ -685,6 +686,7 @@ public sealed partial class HelixAppController : IDisposable
             }
 
             case "newSession":
+                proposals.Clear();
             {
                 string? title = root.TryGetProperty("title", out var tEl) ? tEl.GetString() : null;
                 string? matterId = root.TryGetProperty("matterId", out var mEl) ? mEl.GetString() : null;
@@ -699,6 +701,7 @@ public sealed partial class HelixAppController : IDisposable
             }
 
             case "switchSession":
+                proposals.Clear();
             {
                 string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
                 var switched = SessionManager.SwitchSession(State, id);
@@ -993,7 +996,7 @@ public sealed partial class HelixAppController : IDisposable
     {
         string text = root.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "";
         string? quotedText = root.TryGetProperty("quotedText", out var q) ? q.GetString() : null;
-        bool forceAi = root.TryGetProperty("forceAi", out var f) && f.GetBoolean();
+
 
         var attachments = new List<InputAttachment>();
         if (root.TryGetProperty("attachments", out var attEl) && attEl.ValueKind == JsonValueKind.Array)
@@ -1005,129 +1008,10 @@ public sealed partial class HelixAppController : IDisposable
             }
         }
 
-        if (!forceAi)
-        {
-            // 1. Semantic Intent-to-Prep ("我要开发下一代了", "继续 Helix", "开始做下一代", "把研发提示词放进 Antigravity")
-            var prep = ActionPlanner.TryPlanIntentToPrep(State, text, _pulse.LastExternalSnapshot, DateTimeOffset.UtcNow);
-            if (prep.Matched && prep.Plan is not null)
-            {
-                await ExecuteIntentToPrepAsync(prep);
-                return;
-            }
-
-            // 2. Direct low-risk resource open / scene prep / continuity
-            var decision = IntentRouter.Route(State, text, attachments.Count > 0);
-            switch (decision.Kind)
-            {
-                case IntentActionKind.DirectOpenResource when decision.Resource is not null:
-                    ExecuteOpenPath(decision.Resource.Path, decision.Resource.Id, collapseAfter: true);
-                    return;
-
-                case IntentActionKind.DisambiguateResource:
-                    GateWindow?.PostToWeb(new
-                    {
-                        type = "inlineAction",
-                        kind = "disambiguate",
-                        query = decision.Query,
-                        reason = decision.Reason,
-                        candidates = decision.Candidates
-                    });
-                    return;
-
-                case IntentActionKind.ResourceNotFound:
-                    GateWindow?.PostToWeb(new
-                    {
-                        type = "inlineAction",
-                        kind = "not_found",
-                        query = decision.Query,
-                        reason = decision.Reason
-                    });
-                    return;
-
-                case IntentActionKind.ConfirmHighRiskOpen when decision.Resource is not null:
-                    GateWindow?.PostToWeb(new
-                    {
-                        type = "inlineAction",
-                        kind = "confirm_open",
-                        query = decision.Query,
-                        reason = decision.Reason,
-                        resource = decision.Resource
-                    });
-                    return;
-
-                case IntentActionKind.PrepareScene when decision.Scene is not null:
-                    GateWindow?.PostToWeb(new
-                    {
-                        type = "inlineAction",
-                        kind = "prepare_scene",
-                        sceneName = decision.Scene.Name,
-                        reason = decision.Reason,
-                        candidates = decision.Candidates
-                    });
-                    return;
-
-                case IntentActionKind.ContinueRecentActivity:
-                {
-                    var recent = State.Resources
-                        .Where(r => r.LastUsedUtc is not null)
-                        .OrderByDescending(r => r.LastUsedUtc)
-                        .Take(4)
-                        .ToList();
-                    if (recent.Count > 0)
-                    {
-                        GateWindow?.PostToWeb(new
-                        {
-                            type = "inlineAction",
-                            kind = "prepare_scene",
-                            sceneName = "继续上次活动",
-                            reason = "找到你最近使用过的资源，一键恢复：",
-                            candidates = recent
-                        });
-                        return;
-                    }
-                    break; // Fall through to Nexus AI to summarize Strand memory
-                }
-            }
-
-            // 3. v0.18 Resource Coordinator Dispatch — guide heavy/specialist work to user's own tools (Gemini, NotebookLM, ChatGPT, etc.)
-            bool excludeForDispatch = root.TryGetProperty("excludeAmbientSense", out var exd) && exd.GetBoolean();
-            var activeMatter = MatterContextAssembler.ResolveMatter(State, text, _pulse.LastExternalSnapshot, DateTimeOffset.UtcNow, allowAutoSwitch: false);
-            var dispatchPlan = ResourceDispatchEngine.EvaluateDispatch(
-                State,
-                activeMatter,
-                text,
-                _activeDeepSense,
-                _pulse.LastExternalSnapshot,
-                excludeAmbientSense: excludeForDispatch);
-            if (dispatchPlan.ShouldSuggestHandoff && dispatchPlan.Recommendations.Count > 0)
-            {
-                _lastDispatchPlan = dispatchPlan;
-                GateWindow?.PostToWeb(new
-                {
-                    type = "inlineAction",
-                    kind = "handoff_suggest",
-                    headline = dispatchPlan.Headline,
-                    query = dispatchPlan.OriginalQuery,
-                    stage = dispatchPlan.Stage,
-                    matterTitle = dispatchPlan.MatterTitle,
-                    recommendations = dispatchPlan.Recommendations.Select(r => new
-                    {
-                        resourceId = r.ResourceId,
-                        resourceTitle = r.ResourceTitle,
-                        resourcePath = r.ResourcePath,
-                        resourceKind = r.ResourceKind,
-                        strengths = r.Strengths,
-                        stage = r.Stage,
-                        stageLabel = r.StageLabel,
-                        reason = r.Reason,
-                        contextSummary = r.ContextSummary,
-                        nextStepHint = r.NextStepHint
-                    }).ToList()
-                });
-                return;
-            }
-        }
-
+        // No local intent classification or side effects on free text.
+        proposals.Clear();
+        if(queued && !paused)PauseBatch();
+        if(pendingBatch!=null){pendingBatch=null;kind="";card?.Close();}
         // Send to Nexus AI!
         bool excludeSense = root.TryGetProperty("excludeAmbientSense", out var exs) && exs.GetBoolean();
         await RunNexusTurnAsync(text, quotedText, attachments, excludeSense);
@@ -1161,6 +1045,7 @@ public sealed partial class HelixAppController : IDisposable
         _activeActionCts?.Dispose();
         _activeActionCts = new CancellationTokenSource();
 
+        Announce("准备复制接力内容并打开 · "+resource.Title,false);
         var (run, record) = await _actionExecutor.ExecuteHandoffAsync(
             State,
             resource,
@@ -1175,6 +1060,7 @@ public sealed partial class HelixAppController : IDisposable
         if (State.RecentActionRuns.Count > 20)
             State.RecentActionRuns.RemoveRange(0, State.RecentActionRuns.Count - 20);
 
+        Announce(run.FeedbackMessage);
         if (record is not null)
             RecordResourceUse(resource.Path, resource.Id);
 
@@ -1345,6 +1231,7 @@ public sealed partial class HelixAppController : IDisposable
     private async Task RunNexusTurnAsync(string text, string? quotedText, List<InputAttachment> attachments, bool excludeAmbientSense = false)
     {
         if (_isStreaming) return;
+        proposals.Clear();
         if (string.IsNullOrWhiteSpace(State.Config.Endpoint) || string.IsNullOrWhiteSpace(State.Config.Model))
         {
             _runtime.Update(
@@ -1366,34 +1253,6 @@ public sealed partial class HelixAppController : IDisposable
         if (string.IsNullOrWhiteSpace(userContent) && attachments.Count == 0) return;
 
         var activeSession = SessionManager.EnsureSessionsInitialized(State);
-
-        // Tier 2 on-demand single-frame window vision: ONLY if authorized, not excluded, and user references screen/diagram
-        if (!excludeAmbientSense &&
-            State.Config.PulseEnabled &&
-            State.Config.ShareActivityWithAi &&
-            State.Config.DeepSenseVisionEnabled &&
-            _lastExternalHwnd != IntPtr.Zero &&
-            (_activeDeepSense is null || !_activeDeepSense.HasVisualFrame) &&
-            DeepSenseIntentDetector.ShouldRequestOnDemandVision(userContent, _activeDeepSense))
-        {
-            var cap = await Task.Run(() => DeepSenseCollector.CaptureSingleWindowFrame(_lastExternalHwnd));
-            if (cap.Ok)
-            {
-                _activeDeepSense ??= new DeepSenseSnapshot
-                {
-                    AppPath = _lastExternalExePath,
-                    AppName = LinkCatalogService.CleanDisplayName(_lastExternalExePath),
-                    WindowTitle = State.Config.WindowTitleEnabled ? _lastExternalTitle : ""
-                };
-                _activeDeepSense.CapturedAtUtc = DateTimeOffset.UtcNow;
-                _activeDeepSense.Tier = 2;
-                _activeDeepSense.HasVisualFrame = true;
-                _activeDeepSense.VisualBase64 = cap.Base64;
-                _activeDeepSense.VisualMimeType = cap.MimeType;
-                _activeDeepSense.SourceSummary = _activeDeepSense.BuildWhisperLabel();
-                GateWindow?.PostToWeb(new { type = "deepSenseUpdated", deepSense = _activeDeepSense.ToUiPreviewDto() });
-            }
-        }
 
         // Build ephemeral request attachments list so transient window vision frame is NEVER persisted into state.dat
         var requestAttachments = new List<InputAttachment>(attachments);
@@ -1498,7 +1357,7 @@ public sealed partial class HelixAppController : IDisposable
             State.Config.Endpoint,
             _apiKey,
             State.Config.Model,
-            assembled.SystemPrompt,
+            assembled.SystemPrompt + PrimeInstructions,
             assembled.SelectedHistory,
             userContent,
             requestAttachments,
@@ -1568,7 +1427,7 @@ public sealed partial class HelixAppController : IDisposable
             {
                 assistantMsg.Surface ??= new AdaptiveSurface
                 {
-                    Title = "已执行行动",
+                    Title = "行动建议",
                     Mode = "inline",
                     Category = "action_receipt",
                     SessionId = activeSession.Id
@@ -1644,66 +1503,11 @@ public sealed partial class HelixAppController : IDisposable
             switch (tc.Name.ToLowerInvariant())
             {
                 case "open_resource":
-                {
-                    string target = args.TryGetProperty("target", out var tEl) ? tEl.GetString()?.Trim() ?? "" : "";
-                    if (string.IsNullOrWhiteSpace(target)) return (null, null);
-
-                    var resolved = LinkCatalogService.Resolve(State.Resources, target);
-                    var hit = resolved.Match ?? LinkCatalogService.SearchLocalAndForgotten(State.Resources, target, DateTimeOffset.UtcNow, 1).FirstOrDefault().Resource;
-                    if (hit is not null)
-                    {
-                        var launch = await _actionEnv.LaunchAuthorizedResourceAsync(hit, CancellationToken.None);
-                        if (launch.Invoked)
-                        {
-                            RecordResourceUse(hit.Path, hit.Id);
-                            var ver = await _actionEnv.VerifyAppRunningAsync(hit, 2200, CancellationToken.None);
-                            string statusText = ver.Verified
-                                ? $"✓ 已打开「{hit.Title}」并通过窗口校验"
-                                : $"✓ 已发起打开「{hit.Title}」（网页/外壳需在目标窗口确认）";
-                            return (new AdaptiveBlock
-                            {
-                                Kind = "status",
-                                Heading = $"打开资源 · {hit.Title}",
-                                Body = statusText,
-                                Tone = "success",
-                                Actions = [new BlockAction { Label = $"再次打开 {hit.Title}", Type = "open_resource", Target = hit.Path, Style = "secondary" }]
-                            }, null);
-                        }
-                        return (new AdaptiveBlock { Kind = "status", Heading = $"打开 {hit.Title} 失败", Body = launch.Error ?? launch.Detail, Tone = "error" }, null);
-                    }
-
-                    if (LinkCatalogService.IsWebsite(target))
-                    {
-                        bool sentRequest=TryLaunchSilent(target);
-                        return (new AdaptiveBlock { Kind = "status", Heading = "打开网页", Body = (sentRequest?"已请求打开 ":"打开失败 ")+DisplayTarget(target), Tone = sentRequest?"info":"error" }, null);
-                    }
-                    return (new AdaptiveBlock { Kind = "status", Heading = "未找到对应资源", Body = $"在已扫描的应用、文档和书签中未找到「{target}」。", Tone = "warning" }, null);
-                }
-
                 case "handoff_to_resource":
                 {
-                    string target = args.TryGetProperty("target", out var tEl) ? tEl.GetString()?.Trim() ?? "" : "";
-                    string prompt = args.TryGetProperty("prompt", out var pEl) ? pEl.GetString()?.Trim() ?? "" : "";
-                    var resolved = LinkCatalogService.Resolve(State.Resources, target);
-                    var hit = resolved.Match ?? State.Resources.FirstOrDefault(r => r.OwnedOrAvailable && r.Title.ContainsIgnoreCase(target));
-                    if (hit is null)
-                        return (new AdaptiveBlock { Kind = "status", Heading = "资源未就绪", Body = $"未在你已拥有的资源中找到「{target}」。", Tone = "warning" }, null);
-
-                    string fullPrompt = string.IsNullOrWhiteSpace(prompt)
-                        ? ResourceDispatchEngine.BuildHandoffPrompt(State, matter, hit, session.Title, _activeDeepSense, _pulse.LastExternalSnapshot, excludeAmbientSense)
-                        : prompt;
-
-                    var (run, _) = await _actionExecutor.ExecuteHandoffAsync(State, hit, matter, "understand", session.Title, fullPrompt, CancellationToken.None);
-                    _lastActionRun = run;
-                    State.RecentActionRuns.Add(run);
-                    RecordResourceUse(hit.Path, hit.Id);
-                    return (new AdaptiveBlock
-                    {
-                        Kind = "status",
-                        Heading = $"上下文接力 → {hit.Title}",
-                        Body = run.FeedbackMessage,
-                        Tone = run.Status == "succeeded" ? "success" : "warning"
-                    }, null);
+                    string target=args.TryGetProperty("target",out var t)?t.GetString()?.Trim()??"":"";
+                    string prompt=args.TryGetProperty("prompt",out var p)?p.GetString()??"":"";
+                    return (Propose(target,tc.Name.Equals("handoff_to_resource",StringComparison.OrdinalIgnoreCase),prompt,session.Id,excludeAmbientSense),null);
                 }
 
                 case "search_local_resources":
@@ -1760,6 +1564,9 @@ public sealed partial class HelixAppController : IDisposable
 
         switch (type)
         {
+            case "confirm_prime":
+            case "decline_prime":
+                await DecideProposal(target,type=="confirm_prime");break;
             case "open_resource":
             case "open_url":
             {
@@ -1869,13 +1676,14 @@ public sealed partial class HelixAppController : IDisposable
     {
         if (string.IsNullOrWhiteSpace(path)) return;
 
+        Announce("准备打开 · "+DisplayTarget(path),false);
         // If already running .exe, switch directly to its window!
         if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
             Win32Interop.FocusExistingWindowForExe(path))
         {
             RecordResourceUse(path, resourceId);
             string switched="已切换到 "+DisplayTarget(path);
-            RecordPulse(switched);
+            Announce(switched);
             GateWindow?.PostToWeb(new { type = "actionExecuted", text = switched, collapse = collapseAfter });
             return;
         }
@@ -1884,12 +1692,12 @@ public sealed partial class HelixAppController : IDisposable
         {
             RecordResourceUse(path, resourceId);
             string feedback="已请求打开 "+DisplayTarget(path);
-            RecordPulse(feedback);
+            Announce(feedback);
             GateWindow?.PostToWeb(new { type = "actionExecuted", text = feedback, collapse = collapseAfter });
         }
         else
         {
-            GateWindow?.PostToWeb(new { type = "toast", text = $"打开失败：{path}" });
+            Announce("打开失败 · "+DisplayTarget(path));
         }
     }
 
@@ -2298,31 +2106,15 @@ public sealed partial class HelixAppController : IDisposable
             State.PairRules, exe, pid, Win32Interop.HasVisibleWindowForExe);
         if (triggeredRule is not null)
         {
-            bool launched = TryLaunchSilent(triggeredRule.TargetPath);
-            var report=(launched?"自动代办 · 已请求打开 ":"自动代办 · 打开失败 ")+triggeredRule.TargetName;
-            RecordPulse(report);
-            GateWindow?.PostToWeb(new {type="dnaHint",level=2,text=report});
-            triggeredRule.LastTriggeredUtc = nowUtc;
-            State.AutomationLogs.Add(new AutomationExecutionLog
-            {
-                TimestampUtc = nowUtc,
-                RuleId = triggeredRule.Id,
-                TriggerName = triggeredRule.TriggerName,
-                TargetName = triggeredRule.TargetName,
-                Outcome = launched ? "launched" : "failed",
-                Reason = triggeredRule.TriggerReason
-            });
-            if (State.AutomationLogs.Count > 30)
-                State.AutomationLogs.RemoveRange(0, State.AutomationLogs.Count - 30);
-
-            if (launched)
-            {
-                State.Adaptation.ActionsAutomatedCount++;
-                State.Adaptation.ManualStepsSavedCount++;
+            if(!queued && pendingBatch==null && !_isGateExpanded && !_isStreaming && card==null && kind.Length==0 && !fullscreen){
+                triggeredRule.LastTriggeredUtc=nowUtc;
+                StartBatch(new[]{triggeredRule.TargetPath});
+                if(pendingBatch!=null){
+                    Notice($"规则建议 · {triggeredRule.TriggerName} → {triggeredRule.TargetName}，等待确认");
+                    if(triggeredRule.Mode=="once")State.PairRules.Remove(triggeredRule);
+                }
+                SaveState();
             }
-            if (triggeredRule.Mode == "once")
-                State.PairRules.Remove(triggeredRule);
-            SaveState();
         }
 
         // 2. Observe activity & update pre-wake snapshot + candidate offers
@@ -2389,7 +2181,7 @@ public sealed partial class HelixAppController : IDisposable
 
             if (State.Config.AiProactiveEnabled && !string.IsNullOrEmpty(_apiKey) &&
                 gated.Level == InteractionLevel.L3_ActionBubble &&
-                (nowUtc - _lastAiProactiveCheck).TotalMinutes >= 10)
+                (nowUtc - _lastAiProactiveCheck).TotalMinutes >= 5 && ReserveSense())
             {
                 _lastAiProactiveCheck = nowUtc;
                 _ = AssessAndShowDecisionAsync(gated, focusState, interruptionCost);
@@ -2411,7 +2203,7 @@ public sealed partial class HelixAppController : IDisposable
                 _apiKey,
                 State.Config.Model,
                 State,
-                candidate.Reason,
+                candidate.Reason.Length>240?candidate.Reason.Substring(0,240):candidate.Reason,
                 focusState,
                 interruptionCost,
                 cts.Token);
@@ -2438,7 +2230,7 @@ public sealed partial class HelixAppController : IDisposable
     public void Dispose()
     {
         _pulseTimer.Stop();
-        StopPreview();
+        StopPreview();feedback?.Close();feedback=null;
         _activeChatCts?.Cancel();
         _activeActionCts?.Cancel();
         _chatClient.Dispose();

@@ -21,6 +21,11 @@ with sync_playwright() as w:
  assert p.locator("#btnSettings").is_visible()
  p.locator("#dnaAnchor").click(button="right")
  box=p.locator('#promptInput')
+ box.fill('我不要打开antigravity')
+ p.locator('#btnChat').click()
+ assert box.input_value()=='我不要打开antigravity' and p.locator('#btnChat').get_attribute('aria-expanded')=='true'
+ p.locator('#btnChat').click()
+ assert box.input_value()=='我不要打开antigravity' and not run('sent.some(m=>m.action==="submitInput")')
  box.fill('/')
  p.locator('[data-guide="1"]').click()
  assert '短答题' in box.input_value()

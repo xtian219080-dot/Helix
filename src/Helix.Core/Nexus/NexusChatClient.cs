@@ -54,14 +54,14 @@ public sealed class NexusChatClient : IDisposable
         IReadOnlyList<InputAttachment>? attachments,
         Action<string> onDelta,
         CancellationToken ct,
-        bool enableTools = false)
+        bool enableTools = false, int? maxOutput = null)
     {
         if (!IsValidEndpoint(endpoint))
             return new ChatStreamResult(false, "", false, "接口地址无效，请填写完整的 HTTPS 地址（或本地 http://127.0.0.1 地址）。");
         if (string.IsNullOrWhiteSpace(model))
             return new ChatStreamResult(false, "", false, "请先在「··· 设置中心 → 智能」中填写模型 ID。");
 
-        string payload = BuildChatRequestJson(model, systemPrompt, history, userPrompt, attachments, stream: true, enableTools: enableTools);
+        string payload = BuildChatRequestJson(model, systemPrompt, history, userPrompt, attachments, stream: true, enableTools: enableTools, maxOutput:maxOutput);
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint.Trim());
         req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
         if (!string.IsNullOrWhiteSpace(apiKey))
@@ -227,7 +227,7 @@ public sealed class NexusChatClient : IDisposable
             "仅返回严格 JSON：{\"observations\":[],\"inferred_intent\":\"\",\"confidence\":0.75,\"additional_input_needed\":false,\"requested_inputs\":[],\"decision\":\"silent|hint|suggest|prepare|ask\",\"output_type\":\"none|dna_hint|whisper|action_bubble\",\"interaction_level\":0,\"interruption_cost\":0.3,\"expected_value\":0.7,\"message\":\"25字以内\",\"detail\":\"20字以内\",\"actions\":[],\"expires_in\":45}。";
 
         string prompt = $"当前专注状态：{focusState}（打扰成本 {interruptionCost:0.00}）\n客观观察：{observationsSummary}";
-        var result = await StreamChatAsync(endpoint, apiKey, model, sys, [], prompt, null, _ => { }, ct);
+        var result = await StreamChatAsync(endpoint, apiKey, model, sys, [], prompt, null, _ => { }, ct, maxOutput:256);
         if (!result.Success) return null;
         return Helix.Core.Prime.PrimeDecisionEngine.ParseAndValidateDecisionJson(result.FullText, state, DateTimeOffset.UtcNow);
     }
@@ -259,7 +259,7 @@ public sealed class NexusChatClient : IDisposable
         string userPrompt,
         IReadOnlyList<InputAttachment>? attachments,
         bool stream,
-        bool enableTools = false)
+        bool enableTools = false, int? maxOutput = null)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -267,6 +267,7 @@ public sealed class NexusChatClient : IDisposable
             w.WriteStartObject();
             w.WriteString("model", model.Trim());
             w.WriteBoolean("stream", stream);
+            if(maxOutput.HasValue)w.WriteNumber("max_tokens",maxOutput.Value);
             w.WritePropertyName("messages");
             w.WriteStartArray();
 

@@ -9,6 +9,8 @@ namespace Helix.Core.Models;
 
 public sealed class HelixState
 {
+    public string SenseDay {get;set;} = "";
+    public int SenseCalls {get;set;}
     public List<string> PulseHistory { get; set; } = new();
     public string Version { get; set; } = "0.19.0";
     public HelixConfig Config { get; set; } = new();

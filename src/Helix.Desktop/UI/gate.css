@@ -1077,7 +1077,7 @@
 #pinPulse,#btnSettings,#btnPlus,#btnSend {display:none}
 .input-bar.has-payload #btnSend,.input-bar.tools #btnSettings,.input-bar.tools #btnPlus,
 .input-bar:has(.prompt-input:hover) #btnPlus,.input-bar.has-payload #btnPlus,
-.input-bar:has(.active) #btnPlus,.bar-actions:hover #btnPlus,
+.input-bar:has(.active) #btnPlus
 .input-bar:focus-within #btnPlus:focus-visible {display:inline-flex}
 .input-bar:not(.has-payload):not(.tools) .bar-actions {min-width:2px}
 .gate-panel:not(.is-chat) .input-bar{border-top:0}
@@ -1085,3 +1085,4 @@
 #focusSurface .hx-surface-head {cursor:grab;touch-action:none}
 #focusSurface.detaching {transform:scale(.97);opacity:.73}
 .gate-panel .sense-whisper {margin:4px 16px}
+#btnChat[aria-expanded=true]{color:var(--digital);background:#88eddc10}

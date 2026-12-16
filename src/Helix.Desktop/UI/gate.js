@@ -738,7 +738,18 @@
     }
   }
 
+  const btnChat=document.getElementById("btnChat");
+  btnChat.addEventListener("click",()=>{
+    const expand=mode!=="chat" || focusViewActive;
+    focusViewActive=false;
+    syncFocusViewMode();
+    if(!expand){sessionDrawerOpen=false;sessionDrawer.classList.remove("open");inspectorOpen=false;stateInspector.classList.remove("open");}
+    enterAwakeMode(expand?"chat":"input");
+  });
   function enterAwakeMode(targetMode, prefill = "") {
+    btnChat.title=targetMode==="chat"?"收起对话":"展开对话";
+    btnChat.setAttribute("aria-label",btnChat.title);
+    btnChat.setAttribute("aria-expanded",String(targetMode==="chat"));
     collapsing = false;
     mode = targetMode;
     targetMorphT = 1;

@@ -299,6 +299,7 @@
           <div class="setting-row">
             <div><div class="row-label">由 AI 自主判断是否值得主动介入</div><div class="row-desc">在候选时机到来时让 Nexus 评估并生成更自然的询问</div></div>
             ${renderSwitch("aiProactiveEnabled", c.aiProactiveEnabled)}
+          </div><div class="row-desc">今日后台情境分析 ${Number(state.senseCalls||0)} / 20 次，每次输出上限 256 Token。需同时允许分享活动，主动聊天单独计算。
           </div>
           <div class="setting-row">
             <div><div class="row-label">主动认知钩子（降低 0→1 启动阻力）</div><div class="row-desc">在自然停顿时用 15 秒微问题、遗忘笔记或轻启动清单轻轻钩起学习动力，并支持一键展开聚焦与双向引导</div></div>
