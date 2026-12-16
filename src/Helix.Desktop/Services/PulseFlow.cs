@@ -55,10 +55,16 @@ public sealed partial class HelixAppController
             kind="";Notice("当前内容已变化，本次未执行。");return;
         }
         Learn(category,accepted:true);kind="";offerId++;
+        if(category=="续接"){
+            card?.Close();
+            if(taskSurface!=null && State.ActiveFocusSurface?.Id==taskSurface)ShowPulseCard();
+            else GateWindow?.WakeAndOpenChat();
+            return;
+        }
         if(category=="分屏"){SplitRecent();RecordPulse(hint);return;}
         if(category=="课件"){ArchiveCourse();RecordPulse("课件归档");return;}
         card?.Close();BroadcastState();
-        GateWindow?.WakeAndOpenChat(category=="媒体"?"请根据我接下来的复述，指出遗漏和错误。\n":"");
+        GateWindow?.WakeAndOpenChat(category=="整理"?"请根据我接下来添加的课件，先整理重点，再给我一份自测清单。":category=="媒体" || category=="复述"?"请根据我接下来的复述，指出遗漏和错误。\n":"");
     }
     private void StartBatch(IEnumerable<string> requested){
         if(queued || pendingBatch!=null)return;

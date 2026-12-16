@@ -85,7 +85,7 @@ public sealed partial class HelixAppController : IDisposable
             !State.Sessions.Any(s=>s.MatterId==State.ActiveMatterId) &&
             !State.HandoffRecords.Any(h=>h.MatterId==State.ActiveMatterId))
             State.ActiveMatterId=null;
-        State.Version = "0.22.0-alpha";
+        State.Version = "0.22.0-preview";
         MatterContextAssembler.EnsureDefaultMatters(State);
         SessionManager.EnsureSessionsInitialized(State);
         ResourceDispatchEngine.EnrichKnownResourceProfiles(State);
@@ -410,6 +410,7 @@ public sealed partial class HelixAppController : IDisposable
         {
             version = State.Version,
             pulseHistory = State.PulseHistory,
+            senseSummary = timeline.Summary(DateTime.UtcNow),
             senseCalls = State.SenseDay==DateTime.Now.ToString("yyyy-MM-dd")?State.SenseCalls:0,
             config = State.Config,
             hasApiKey = !string.IsNullOrWhiteSpace(_apiKey),
@@ -686,7 +687,7 @@ public sealed partial class HelixAppController : IDisposable
             }
 
             case "newSession":
-                proposals.Clear();
+                ResetTimeline();proposals.Clear();
             {
                 string? title = root.TryGetProperty("title", out var tEl) ? tEl.GetString() : null;
                 string? matterId = root.TryGetProperty("matterId", out var mEl) ? mEl.GetString() : null;
@@ -701,7 +702,7 @@ public sealed partial class HelixAppController : IDisposable
             }
 
             case "switchSession":
-                proposals.Clear();
+                ResetTimeline();proposals.Clear();
             {
                 string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
                 var switched = SessionManager.SwitchSession(State, id);
@@ -790,6 +791,8 @@ public sealed partial class HelixAppController : IDisposable
                 await HandleExecuteHandoffAsync(root);
                 break;
 
+            case "clearSenseWindow":
+                ResetTimeline();BroadcastState();break;
             case "clearPulseFeedback":
                 State.Config.PulseSkips.Clear();State.Config.PulsePauses.Clear();State.PulseHistory.Clear();
                 SaveState();BroadcastState();break;
@@ -1357,7 +1360,7 @@ public sealed partial class HelixAppController : IDisposable
             State.Config.Endpoint,
             _apiKey,
             State.Config.Model,
-            assembled.SystemPrompt + PrimeInstructions,
+            assembled.SystemPrompt + PrimeInstructions + SharedEvidence(excludeAmbientSense),
             assembled.SelectedHistory,
             userContent,
             requestAttachments,
@@ -2088,11 +2091,14 @@ public sealed partial class HelixAppController : IDisposable
         if (State.Config.FullscreenHide && !_isGateExpanded)
             GateWindow?.SetFullscreenHidden(isFull);
 
+        string? exe = Win32Interop.GetProcessImagePath(pid);
+        if(string.IsNullOrWhiteSpace(exe) || State.Config.ExcludedApps.Any(x=>string.Equals(x,Path.GetFileName(exe),StringComparison.OrdinalIgnoreCase) || string.Equals(x,exe,StringComparison.OrdinalIgnoreCase))){
+            fullscreen=true;prior=recent=IntPtr.Zero;switches.Clear();windowTrail.Clear();return;
+        }
         ObservePulse(fg, isFull);
         if (!State.Config.PulseEnabled || isFull) return;
 
-        string? exe = Win32Interop.GetProcessImagePath(pid);
-        if (string.IsNullOrWhiteSpace(exe)) return;
+
 
         string title = State.Config.WindowTitleEnabled ? Win32Interop.GetWindowTitle(fg) : "";
         _lastExternalHwnd = fg;
@@ -2172,7 +2178,7 @@ public sealed partial class HelixAppController : IDisposable
                 candidate = CognitiveHookEngine.BuildCognitiveHookDecision(State, "forgotten_resource_hook", nowUtc, isPreview: false);
         }
 
-        if (candidate is not null && !_isGateExpanded && BubbleWindow is null)
+        if (candidate is not null && !_isGateExpanded && BubbleWindow is null && !assessing && DateTime.UtcNow>=nextHint)
         {
             if(card!=null || queued || kind.Length>0)return;
             var gated = PrimeDecisionEngine.EvaluateAndGate(State, candidate, focusState, interruptionCost, nowUtc);
@@ -2217,7 +2223,7 @@ public sealed partial class HelixAppController : IDisposable
             }
         }
         catch { }
-        ShowDecision(candidate);
+        if(!stopped && !_isGateExpanded && !_isStreaming && !fullscreen && card==null && State.Config.PulseEnabled && State.Config.AiProactiveEnabled && State.Config.ShareActivityWithAi)ShowDecision(candidate);
     }
 
     private static string MaskKey(string key)

@@ -806,6 +806,26 @@ Console.WriteLine("\n[13] v0.19 Controlled LLM Hands, 7-Block Engine, Forgotten 
         "RecordSteeringFeedback persists bidirectional human steering preference into UserAdaptationProfile");
 }
 
+{
+    var timeline=new SenseWindow();
+    var start=DateTime.UtcNow;
+    timeline.Add(SenseEvent.Pause,start);
+    timeline.Add(SenseEvent.Pause,start.AddMilliseconds(100));
+    Assert(timeline.Count(SenseEvent.Pause,start.AddSeconds(1))==1,"Deduplicate nearby identical samples");
+    Assert(timeline.Candidate(start)=="","Do not infer trouble from a single pause");
+    timeline.Add(SenseEvent.Resume,start.AddSeconds(2));
+    timeline.Add(SenseEvent.Pause,start.AddSeconds(8));
+    for(int j=0;j<4;j++) timeline.Add(SenseEvent.Switch,start.AddSeconds(10+j));
+    Assert(timeline.Candidate(start.AddSeconds(14))=="复述","Correlate repeated pauses and window changes");
+    Assert(timeline.Candidate(start.AddMinutes(4))=="","Expire stale offers before the full timeline expires");
+    Assert(timeline.Summary(start.AddMinutes(16))=="","Forget expired events");
+    timeline.Add(SenseEvent.Continued,start.AddMinutes(17));
+    Assert(timeline.Candidate(start.AddMinutes(17))=="续接","Suggest resuming an interrupted checklist");
+    timeline.Clear();
+    Assert(timeline.Summary(start.AddMinutes(17))=="","Allow clearing local event summary");
+    var capped=NexusChatClient.BuildChatRequestJson("test","",[],"summary",null,true,false,16);
+    Assert(JsonDocument.Parse(capped).RootElement.GetProperty("max_tokens").GetInt32()==16,"Cap context decisions separately from chat");
+}
 Console.WriteLine($"\n=== Results: {passed} passed, {failed} failed ===");
 return failed == 0 ? 0 : 1;
 

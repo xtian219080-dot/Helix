@@ -276,6 +276,9 @@
             ${renderSwitch("pulseEnabled", c.pulseEnabled)}
           </div>
           ${[["watchSwitches","频繁切窗与分屏建议"],["watchCourses","下载目录课件提醒"],["watchMedia","反复暂停媒体时提示复述（免安装版）"],["watchCopies","复制文本提示（不读取正文）"],["learnPulse","根据拒绝和暂停调整建议"]].map(([key,label])=>`<div class="setting-row"><div class="row-label">${label}</div>${renderSwitch(key,c[key])}</div>`).join("")}
+          <div class="row-desc">最近 15 分钟 · 仅保留事件类型与时间，最多 512 条。允许分享活动时，摘要可随对话发送给 AI。</div>
+          <div class="row-desc">${esc(state.senseSummary || "暂无可关联的事件")}</div>
+          <button class="btn" id="clearSenseWindow">清空近期感知</button>
           <div class="row-desc">同类建议拒绝两次后改为微光，并延长间隔。暂停只影响组合操作节奏。</div>
           <div class="row-desc">${Object.entries(c.pulseSkips||{}).map(([k,v])=>esc(k)+" · 拒绝净计数 "+v).join("　")}　组合暂停 ${Number(c.pulsePauses?.["资源组合"]||0)} 次</div>
           <button class="btn" id="clearPulseFeedback">清除偏好和近期操作</button>
@@ -289,7 +292,7 @@
             ${renderSwitch("deepSenseUiaEnabled", c.deepSenseUiaEnabled !== false)}
           </div>
           <div class="setting-row">
-            <div><div class="row-label">Tier 2 · 按需单帧窗口视觉感知</div><div class="row-desc">默认关闭且永不后台轮询截屏；仅在你问及图表/画面或点击「+窗口画面」时抓取单帧目标窗口</div></div>
+            <div><div class="row-label">Tier 2 · 按需单帧窗口视觉感知</div><div class="row-desc">默认关闭且永不后台轮询截屏；点击「+窗口画面」时抓取单帧目标窗口</div></div>
             ${renderSwitch("deepSenseVisionEnabled", Boolean(c.deepSenseVisionEnabled))}
           </div>
           <div class="setting-row">
@@ -709,6 +712,7 @@
   }
 
   function bindDynamicEvents() {
+    document.getElementById("clearSenseWindow")?.addEventListener("click",()=>send({action:"clearSenseWindow"}));
     document.getElementById("clearPulseFeedback")?.addEventListener("click",()=>send({action:"clearPulseFeedback"}));
     contentPane.querySelectorAll("[data-cfg-toggle]").forEach((el) => {
       el.addEventListener("change", () => updateConfigPatch({ [el.dataset.cfgToggle]: el.checked }));

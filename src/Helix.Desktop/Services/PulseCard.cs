@@ -121,7 +121,8 @@ public sealed partial class HelixAppController
         if(steps.Count>0)foreach(var step in steps)Add(Label(step,"#99DFD4",13));
         if(queued){Row(Btn(paused?"继续":"暂停",PauseBatch),Btn("终止",StopBatch));return;}
         if(kind.Length>0){
-            string caption=kind switch{"分屏"=>"左右分屏","课件"=>"移入 Helix 课件","媒体"=>"开始复述","接力"=>"记录结论",_=>"打开输入框"};
+            if(kind=="续接" || kind=="复述" || kind=="整理")Add(Label(evidence,"#A4B6CB",12));
+            string caption=kind switch{"复述"=>"开始复述","整理"=>"准备提纲","续接"=>"继续清单","分屏"=>"左右分屏","课件"=>"移入 Helix 课件","媒体"=>"开始复述","接力"=>"记录结论",_=>"打开输入框"};
             if(kind=="分屏")Add(Label("最近 18 秒在两个窗口间反复切换。","#A4B6CB",13));
             if(kind=="课件")Add(Label("仅移动这份文件，同名文件不会被覆盖。","#A4B6CB",13));
             Row(Btn(caption,AcceptOffer),Btn("暂时不用",DismissOffer));return;

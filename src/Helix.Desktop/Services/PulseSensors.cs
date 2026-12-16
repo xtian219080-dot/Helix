@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Helix.Desktop.Native;
 using Helix.Core.Context;
 using Helix.Core.Dispatch;
+using Helix.Core.Sense;
 #if NET48
 using global::Windows.Media.Control;
 #endif
@@ -24,6 +25,7 @@ public sealed partial class HelixAppController
     private string? course,moved,original;
     private readonly Queue<IntPtr> windowTrail=new();
     private void ConfigureSensors(){
+        ResetTimeline();
         downloads?.Dispose();downloads=null;sequence=GetClipboardSequenceNumber();switches.Clear();windowTrail.Clear();
         var cfg=State.Config;
         if(!cfg.PulseEnabled || !cfg.WatchCourses){course=null;return;}
@@ -38,34 +40,37 @@ public sealed partial class HelixAppController
         if(!new[]{".pdf",".pptx",".docx",".ppt"}.Contains(Path.GetExtension(e.FullPath),StringComparer.OrdinalIgnoreCase))return;
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(()=>{
             if(stopped || sender!=downloads || !State.Config.PulseEnabled || !State.Config.WatchCourses || !File.Exists(e.FullPath))return;
-            course=e.FullPath;Suggest("课件","新课件 · "+Path.GetFileName(course),true);RefreshPulseCard();
+            timeline.Add(SenseEvent.Course,DateTime.UtcNow);course=e.FullPath;Suggest("课件","新课件 · "+Path.GetFileName(course),true);RefreshPulseCard();
         }));
     }
     private void ObservePulse(IntPtr fg,bool full){
         fullscreen=full;
         var cfg=State.Config;
         var now=DateTime.UtcNow;
+        if(cfg.PulseEnabled && !full)TrackTask(fg,now);
         if(fg!=recent){
             prior=recent;priorPid=recentPid;recent=fg;Win32Interop.GetWindowThreadProcessId(fg,out recentPid);
             if(cfg.PulseEnabled && cfg.WatchSwitches && !full){
+                if(prior!=IntPtr.Zero)timeline.Add(SenseEvent.Switch,now);
                 switches.Enqueue(now);windowTrail.Enqueue(fg);
                 while(switches.Count>0 && (now-switches.Peek()).TotalSeconds>18){switches.Dequeue();windowTrail.Dequeue();}
                 if(switches.Count>=7){if(windowTrail.Distinct().Count()==2)Suggest("分屏","正在对照两份资料？",true);switches.Clear();windowTrail.Clear();}
             }
         }
-        if(!cfg.PulseEnabled)return;
+        if(!cfg.PulseEnabled || full)return;
+        ConsiderContext(now);
         if(prior!=IntPtr.Zero && recent!=prior && !full && kind=="" && DateTime.UtcNow>=nextHint){
             var handoff=ResourceDispatchEngine.DetectPendingReturn(State,_pulse.LastExternalSnapshot,now);
             if(handoff!=null && lastHandoff!=handoff.Id && handoff.ResourcePath.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) &&
               string.Equals(Win32Interop.GetProcessImagePath(priorPid),handoff.ResourcePath,StringComparison.OrdinalIgnoreCase)){
-                lastHandoff=handoff.Id;Suggest("接力","要留下刚才的讨论结论吗？",false);
+                timeline.Add(SenseEvent.Return,now);lastHandoff=handoff.Id;Suggest("接力","要留下刚才的讨论结论吗？",false);
             }
         }
         if(cfg.WatchCopies){
             uint n=GetClipboardSequenceNumber();
             if(sequence!=n && IsClipboardFormatAvailable(13)){
                 Win32Interop.GetWindowThreadProcessId(GetClipboardOwner(),out uint owner);
-                if(owner==recentPid)Suggest("剪贴板","已复制文本，要粘贴到对话中吗？",false);
+                if(owner==recentPid){timeline.Add(SenseEvent.Copy,now);Suggest("剪贴板","已复制文本，要粘贴到对话中吗？",false);}
             }
             sequence=n;
         }
@@ -76,7 +81,7 @@ public sealed partial class HelixAppController
 #if NET48
     private bool polling;
     private DateTime nextPoll;
-    private string? playing;
+    private string? playing,pausedApp;
     private async void PollMedia(){
         polling=true;nextPoll=DateTime.UtcNow.AddSeconds(3);
         try{
@@ -85,7 +90,15 @@ public sealed partial class HelixAppController
             var current=manager.GetCurrentSession();
             var status=current?.GetPlaybackInfo()?.PlaybackStatus;
             if(current!=null && playing==current.SourceAppUserModelId && status==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused)
-                {if((DateTime.UtcNow-lastPause).TotalMinutes<4)Suggest("媒体","想试着复述刚才的内容吗？",false);lastPause=DateTime.UtcNow;}
+            {
+                pausedApp=playing;
+                timeline.Add(SenseEvent.Pause,DateTime.UtcNow);
+                if((DateTime.UtcNow-lastPause).TotalMinutes<4 && timeline.Candidate(DateTime.UtcNow)=="")Suggest("媒体","想试着复述刚才的内容吗？",false);
+                lastPause=DateTime.UtcNow;
+            }
+            if(current!=null && current.SourceAppUserModelId==pausedApp && status==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing){
+                timeline.Add(SenseEvent.Resume,DateTime.UtcNow);pausedApp=null;
+            }
             playing=status==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing ? current?.SourceAppUserModelId : null;
         }catch{nextPoll=DateTime.UtcNow.AddMinutes(5);Notice("此设备暂不可用系统媒体感知。");}
         finally{polling=false;}
