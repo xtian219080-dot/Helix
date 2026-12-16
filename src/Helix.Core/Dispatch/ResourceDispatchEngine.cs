@@ -276,7 +276,7 @@ public static class ResourceDispatchEngine
         // Attach the most recent distilled takeaway from an earlier external tool in the same Matter
         var lastDistilled = state.HandoffRecords
             .Where(h => h.Status == "distilled" && !string.IsNullOrWhiteSpace(h.DistilledTakeaway) &&
-                        (matter is null || h.MatterId == matter.Id))
+                        (matter is not null && h.MatterId == matter.Id))
             .OrderByDescending(h => h.ReturnedAtUtc ?? h.DispatchedAtUtc)
             .FirstOrDefault();
         if (lastDistilled is not null)
@@ -391,12 +391,7 @@ public static class ResourceDispatchEngine
 
         var matter = !string.IsNullOrWhiteSpace(record.MatterId)
             ? state.Matters.FirstOrDefault(m => m.Id == record.MatterId)
-            : MatterContextAssembler.GetActiveMatter(state);
-        if (matter is null)
-        {
-            MatterContextAssembler.EnsureDefaultMatters(state);
-            matter = state.Matters.FirstOrDefault();
-        }
+            : null; // never attach a neutral return to another active project
 
         string topic = $"{record.MatterTitle} {record.IntentSummary}";
         bool coding = new[] { "开发", "编译", "源码", "代码", "调试", "重构", "bug", "github" }.Any(k => topic.ContainsIgnoreCase(k));
@@ -418,14 +413,14 @@ public static class ResourceDispatchEngine
         }
 
         string guidance = nextRec is not null
-            ? $"已将 {record.ResourceTitle} 结论沉淀到「{matter?.Title ?? "当前事情"}」。下一步建议转交 **{nextRec.ResourceTitle}**（擅长 {string.Join(" / ", nextRec.Strengths.Take(2))}）继续「{nextRec.StageLabel}」。"
-            : $"已将 {record.ResourceTitle} 结论沉淀到「{matter?.Title ?? "当前事情"}」。可以在 Helix 里直接提问自测或推进下一步。";
+            ? $"已将 {record.ResourceTitle} 结论沉淀到「{matter?.Title ?? "通用协作"}」。下一步建议转交 **{nextRec.ResourceTitle}**（擅长 {string.Join(" / ", nextRec.Strengths.Take(2))}）继续「{nextRec.StageLabel}」。"
+            : $"已将 {record.ResourceTitle} 结论沉淀到「{matter?.Title ?? "通用协作"}」。可以在 Helix 里直接提问自测或推进下一步。";
 
         return new DistillReturnResult
         {
             Ok = true,
             SummaryLine = Truncate(cleaned, 120),
-            MatterTitle = matter?.Title ?? "",
+            MatterTitle = matter?.Title ?? "通用协作",
             NextStepGuidance = guidance,
             NextRecommendation = nextRec
         };

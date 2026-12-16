@@ -19,6 +19,9 @@ jobs:
         run: |
           if (Test-Path dist/runtimes/win-x64/native/WebView2Loader.dll) { Copy-Item dist/runtimes/win-x64/native/WebView2Loader.dll dist -Force }
           if (!(Test-Path dist/Helix.exe)) { throw "Missing Helix.exe" }
+          Copy-Item PREVIEW.md dist/
+      - run: python -m pip install playwright==1.52.0
+      - run: python tests/gate_preview.py
       - uses: actions/upload-artifact@v4
         with:
           name: Helix-v0.20-preview-win-x64

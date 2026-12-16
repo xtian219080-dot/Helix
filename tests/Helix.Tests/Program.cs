@@ -689,7 +689,11 @@ Console.WriteLine("\n=== 12. v0.18 Resource Coordinator Dispatch, Universal Hand
     Assert(!Helix.Core.Dispatch.ResourceDispatchEngine.DistillReturnAndSuggestNext(state,handoffRec,"重复写入",DateTimeOffset.UtcNow).Ok,"Reject duplicate returns");
     var devRecord = new Helix.Core.Dispatch.HandoffRecord { MatterTitle="Helix 开发", ResourceTitle="Gemini.exe" };
     var devState = new HelixState {Resources=state.Resources};
+    MatterContextAssembler.EnsureDefaultMatters(devState);
+    devState.ActiveMatterId = "matter-helix-next";
+    int decisionsBefore=devState.Matters.First().Decisions.Count;
     var devResult = Helix.Core.Dispatch.ResourceDispatchEngine.DistillReturnAndSuggestNext(devState,devRecord,"测试已通过，需要打包。",DateTimeOffset.UtcNow);
+    Assert(devState.Matters.First().Decisions.Count==decisionsBefore,"Neutral handoff does not change a pinned project");
     Assert(devResult.Ok && devRecord.ResourceTitle=="Gemini" && devResult.NextRecommendation?.ResourceTitle!="NotebookLM","Development return avoids textbook routing");
     Assert(!devState.Config.WatchSwitches && !devState.Config.WatchCopies && !devState.Config.WatchMedia && !devState.Config.WatchCourses,"New sensors start disabled");
 

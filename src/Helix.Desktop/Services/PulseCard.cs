@@ -104,9 +104,10 @@ public sealed partial class HelixAppController
             foreach(var opt in block.Options)Add(Label("◇ "+opt.Label));
         }
         if(surface==null)Add(Label("对话中生成的聚焦清单会在这里同步显示。","#99AEC8",12));
-        Row(Btn("展开对话",()=>{card?.Close();GateWindow?.WakeAndOpenChat();}),Btn("左右分屏",SplitRecent),Btn("追加笔记",AppendNote));
-        if(course!=null)Add(Btn("归档 · "+Path.GetFileName(course),ArchiveCourse));
-        if(moved!=null)Add(Btn("撤销上次归档",UndoMove));
+        if(State.Config.PulseEnabled && State.Config.WatchSwitches)Add(Label(DesktopSummary(),"#A8B7D5",12));
+        var actions=new List<W.Button>{Btn("展开对话",()=>{card?.Close();GateWindow?.WakeAndOpenChat();})};
+        actions.AddRange(CardActions().Select(a=>Btn(a.Caption,a.Execute)));
+        Row(actions.ToArray());
         Add(Label("PubMed  ·  仅发送下方检索词","#A8B7D5",12));Add(query);
         Add(Btn("检索文献",()=>{if(query.Text.Trim().Length>0)Process.Start(new ProcessStartInfo("https://pubmed.ncbi.nlm.nih.gov/?term="+Uri.EscapeDataString(query.Text.Trim())){UseShellExecute=true});}));
         Add(Label("感知设置  ·  仅本机","#C9B7FF"));
@@ -117,7 +118,7 @@ public sealed partial class HelixAppController
         }
         Toggle("启用 Pulse 主动感知",cfg.PulseEnabled,v=>cfg.PulseEnabled=v);
         if(cfg.PulseEnabled){
-            Toggle("频繁切换窗口",cfg.WatchSwitches,v=>cfg.WatchSwitches=v);
+            Toggle("频繁切窗与多屏窗口统计",cfg.WatchSwitches,v=>cfg.WatchSwitches=v);
             Toggle("下载目录新增课件",cfg.WatchCourses,v=>cfg.WatchCourses=v);
             Toggle("复制文本时提示（不读取内容）",cfg.WatchCopies,v=>cfg.WatchCopies=v);
 #if NET48
