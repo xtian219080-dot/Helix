@@ -1654,8 +1654,9 @@
         }
         appState.isStreaming = false;
         updateSendButtonIcon();
-        if (msg.autoFocusSurface && msg.focusSurface) {
-          appState.activeFocusSurface = msg.focusSurface;
+        const incoming=msg.autoFocusSurface===true?msg.focusSurface:msg.autoFocusSurface;
+        if (incoming && Array.isArray(incoming.blocks) && incoming.blocks.length && (!incoming.sessionId || incoming.sessionId===appState.activeSessionId)) {
+          appState.activeFocusSurface = incoming;
           focusViewActive = true;
           renderFocusSurface();
         }

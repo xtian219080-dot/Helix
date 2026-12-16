@@ -639,8 +639,7 @@
         <div class="card">
           <div class="card-title">执行权限策略</div>
           <div class="setting-row">
-            <div><div class="row-label">低风险已知资源零确认直达</div><div class="row-desc">打开 QQ、微信、浏览器、已知网页及已登记文件时直接执行，不再反复弹窗</div></div>
-            ${renderSwitch("directOpenLowRisk", c.directOpenLowRisk)}
+            <div><div class="row-label">AI 打开与接力需确认</div><div class="row-desc">提案 3 分钟内有效。拒绝、切换会话或发送新消息后失效。手动点击资源仍可直接打开。</div></div>
           </div>
           <div class="setting-row">
             <div><div class="row-label">保留连续对话记忆</div><div class="row-desc">使用 Windows DPAPI 加密存储在本地目录</div></div>

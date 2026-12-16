@@ -344,13 +344,13 @@ public sealed class NexusChatClient : IDisposable
 
         // 1. open_resource
         WriteToolDef(w, "open_resource",
-            "打开用户电脑里已发现/已授权的软件、本地文档或网页资源（如 Gemini、NotebookLM、PubMed、本地 PDF 教材等）。",
+            "仅在明确要求打开时提出待确认的资源建议，不直接执行。拒绝、提问或假设时禁止调用。支持已登记的软件、本地文档或网页资源（如 Gemini、NotebookLM、PubMed、本地 PDF 教材等）。",
             [("target", "string", "要打开的资源名称、别名或网址，如 Gemini / NotebookLM / 细胞生物学")],
             ["target"]);
 
         // 2. handoff_to_resource
         WriteToolDef(w, "handoff_to_resource",
-            "将整理好的上下文提示词写入系统剪贴板并校验，然后打开用户拥有的外部强工具（如 Gemini、NotebookLM、ChatGPT、Antigravity、PubMed）继续深度处理。",
+            "提议将提示词交给外部工具，用户确认后才会写入剪贴板并请求打开目标工具（如 Gemini、NotebookLM、ChatGPT、Antigravity、PubMed）继续深度处理。",
             [("target", "string", "目标工具名称，如 Gemini / NotebookLM / Antigravity"),
              ("prompt", "string", "要带去目标工具的清晰上下文提示词")],
             ["target", "prompt"]);
