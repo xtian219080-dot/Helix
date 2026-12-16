@@ -19,11 +19,12 @@
   let activeTab = "general";
   let resFilter = "";
   let memFilter = "";
+  let editingSessionId = null;
   let apiTestState = null;
   let toastTimer = null;
 
   let state = {
-    version: "0.15.0",
+    version: "0.17.0",
     config: {
       autoStart: false,
       wakeHotkey: "Alt+Shift+H",
@@ -43,6 +44,8 @@
       autoContextEnabled: true,
       pulseEnabled: true,
       windowTitleEnabled: true,
+      deepSenseUiaEnabled: true,
+      deepSenseVisionEnabled: false,
       focusProtection: true,
       focusPauseMs: 2500,
       aiProactiveEnabled: false,
@@ -69,7 +72,17 @@
       { id: "r2", title: "PubMed", path: "https://pubmed.ncbi.nlm.nih.gov/", kind: "web", usageNote: "医学文献检索", shareWithAi: true, tags: ["医学学习"], aliases: [] },
       { id: "r3", title: "QQ", path: "C:\\Program Files\\Tencent\\QQNT\\QQ.exe", kind: "app", usageNote: "即时通讯", shareWithAi: true, tags: [], aliases: ["qq"] }
     ],
+    sessions: [
+      { id: "s1", title: "神经系统解剖复习", matterId: "m1", preview: "皮质脊髓侧束在延髓锥体交叉", messageCount: 2, updatedAtUtc: new Date().toISOString() },
+      { id: "s2", title: "Helix v0.17 深度感知", matterId: "m1", preview: "Tier 1 UIA 与多会话管理", messageCount: 1, updatedAtUtc: new Date().toISOString() }
+    ],
+    activeSessionId: "s1",
     messages: [],
+    allMessages: [
+      { id: "m1", sessionId: "s1", role: "user", content: "帮我理清皮质脊髓侧束的交叉位置", contextBadge: "T1 感知" },
+      { id: "m2", sessionId: "s1", role: "assistant", content: "皮质脊髓侧束（占 80%~85%）在延髓下端的锥体交叉处交叉至对侧。", contextBadge: "事情 · 解剖复习" },
+      { id: "m3", sessionId: "s2", role: "user", content: "Tier 1 和 Tier 2 深度感知有什么区别？", contextBadge: "事情 · Helix" }
+    ],
     memoryNotes: [
       { id: "n1", category: "preference", content: "临床医学大一学生，喜欢先看整体框架再做费曼复述", source: "user" }
     ],
@@ -79,6 +92,7 @@
     ],
     migration: null,
     pulseSnapshot: null,
+    deepSense: null,
     dataDir: "%LOCALAPPDATA%\\Helix\\v015"
   };
 
@@ -258,6 +272,14 @@
             ${renderSwitch("windowTitleEnabled", c.windowTitleEnabled)}
           </div>
           <div class="setting-row">
+            <div><div class="row-label">Tier 1 · 深度结构化感知（Windows UI Automation）</div><div class="row-desc">仅在唤醒瞬间读取当前网页地址、零剪贴板污染的选中文本与焦点段落（自动屏蔽密码框与排除应用，≤450ms）</div></div>
+            ${renderSwitch("deepSenseUiaEnabled", c.deepSenseUiaEnabled !== false)}
+          </div>
+          <div class="setting-row">
+            <div><div class="row-label">Tier 2 · 按需单帧窗口视觉感知</div><div class="row-desc">默认关闭且永不后台轮询截屏；仅在你问及图表/画面或点击「+窗口画面」时抓取单帧目标窗口</div></div>
+            ${renderSwitch("deepSenseVisionEnabled", Boolean(c.deepSenseVisionEnabled))}
+          </div>
+          <div class="setting-row">
             <div><div class="row-label">专注保护（操作停顿时再询问）</div><div class="row-desc">检测到连续输入或操作时静默等待，不打断心流</div></div>
             ${renderSwitch("focusProtection", c.focusProtection)}
           </div>
@@ -286,11 +308,14 @@
           })()}
         </div>
         <div class="card">
-          <div class="card-title">最近一次唤醒前采样</div>
-          <div style="font-size:12.5px;color:var(--text-secondary);">
-            ${snap && snap.valid
-              ? `前台应用：<strong style="color:#fff">${esc(snap.appName)}</strong>${snap.windowTitle ? ` · 标题：${esc(snap.windowTitle)}` : ""} · 停留约 ${snap.steadySeconds}s`
-              : "尚无外部应用采样记录（开启感知后切换到其他软件再返回即可看到）。"}
+          <div class="card-title">最近一次唤醒前采样（Tier 0 / Tier 1 / Tier 2）</div>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;">
+            ${state.deepSense && state.deepSense.appName
+              ? `<div><span class="kind-tag" style="color:var(--digital);margin-right:6px;">Tier ${state.deepSense.tier}</span><strong style="color:#fff">${esc(state.deepSense.whisperLabel || state.deepSense.appName)}</strong></div>` +
+                (state.deepSense.browserUrl ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;word-break:break-all;">网址：${esc(state.deepSense.browserUrl)}</div>` : "")
+              : snap && snap.valid
+                ? `前台应用：<strong style="color:#fff">${esc(snap.appName)}</strong>${snap.windowTitle ? ` · 标题：${esc(snap.windowTitle)}` : ""} · 停留约 ${snap.steadySeconds}s`
+                : "尚无外部应用采样记录（开启感知后切换到其他软件再返回即可看到）。"}
           </div>
         </div>
         <div class="card">
@@ -323,12 +348,47 @@
     } else if (activeTab === "memory") {
       const notes = state.memoryNotes || [];
       const matters = state.matters || [];
+      const sessions = state.sessions || [];
+      const sessionTitleMap = new Map(sessions.map((s) => [s.id, s.title || "未命名对话"]));
       const snapshots = state.recentContextSnapshots || [];
-      const msgs = (state.messages || []).filter((m) => !memFilter || (m.content || "").toLowerCase().includes(memFilter.toLowerCase()));
+      const allMsgs = state.allMessages || state.messages || [];
+      const msgs = allMsgs.filter((m) => !memFilter || (m.content || "").toLowerCase().includes(memFilter.toLowerCase()));
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>记忆与事情 · Matter &amp; Context</h2>
-          <p>内部按「事情 Matter」受控隔离上下文，按 Token 预算组装，绝不把无限增长的历史全塞给模型</p>
+          <h2>记忆、会话与事情 · Sessions &amp; Matter</h2>
+          <p>每个独立对话单独归档、可随时改标题，并按「事情 Matter」受控隔离与按预算组装上下文</p>
+        </div>
+        <div class="card">
+          <div class="card-title">
+            <span>独立对话归档（${sessions.length} 个会话 · 标题可随时修改）</span>
+            <button id="btnNewSessionSettings" class="btn primary" style="padding:4px 10px;font-size:11.5px;">+ 新建对话</button>
+          </div>
+          ${sessions.length === 0
+            ? `<div style="font-size:12px;color:var(--text-muted);">暂无已归档对话。</div>`
+            : sessions.map((s) => {
+                const isActive = state.activeSessionId === s.id;
+                const isEditing = editingSessionId === s.id;
+                return `<div class="list-item">
+                  <div style="min-width:0;flex:1;">
+                    ${isEditing
+                      ? `<div class="btn-row">
+                          <input id="editSessTitleInput" class="input" style="flex:1;padding:4px 8px;font-size:12.5px;" value="${esc(s.title || "")}" />
+                          <button class="btn primary" style="padding:3px 9px;font-size:11.5px;" data-save-sess-title="${esc(s.id)}">保存</button>
+                          <button class="btn" style="padding:3px 9px;font-size:11.5px;" data-cancel-sess-title="1">取消</button>
+                        </div>`
+                      : `<div style="font-size:13px;color:#fff;font-weight:600;">
+                          ${esc(s.title || "新对话")} ${isActive ? `<span class="kind-tag" style="color:var(--digital);border-color:rgba(117,243,219,0.4);">当前会话</span>` : `<span class="kind-tag">${s.messageCount ?? 0} 条</span>`}
+                        </div>
+                        <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${esc(s.preview || "暂无消息预览")}</div>`}
+                  </div>
+                  ${isEditing ? "" : `
+                    <div class="btn-row">
+                      <button class="btn" style="padding:3px 9px;font-size:11.5px;" data-switch-sess="${esc(s.id)}">${isActive ? "当前" : "切换"}</button>
+                      <button class="btn" style="padding:3px 9px;font-size:11.5px;" data-edit-sess="${esc(s.id)}">改名</button>
+                      <button class="btn danger" style="padding:3px 9px;font-size:11.5px;" data-del-sess="${esc(s.id)}">删除</button>
+                    </div>`}
+                </div>`;
+              }).join("")}
         </div>
         <div class="card">
           <div class="card-title">正在推进的事情（Matter · ${matters.length} 项）</div>
@@ -389,17 +449,17 @@
         </div>
         <div class="card">
           <div class="card-title">
-            <span>原始对话归档（${(state.messages || []).length} 条 · 默认不全量进入 Prompt）</span>
+            <span>全量对话检索（共 ${allMsgs.length} 条 · 按当前会话隔离进入 Prompt）</span>
             <button id="btnClearAllMsgs" class="btn danger" style="padding:4px 10px;font-size:11.5px;">清空全部对话</button>
           </div>
-          <input id="memSearch" class="input" style="margin-bottom:10px;" value="${esc(memFilter)}" placeholder="搜索历史对话内容…" />
+          <input id="memSearch" class="input" style="margin-bottom:10px;" value="${esc(memFilter)}" placeholder="跨全部会话搜索历史对话内容…" />
           ${msgs.length === 0
             ? `<div style="font-size:12.5px;color:var(--text-muted);">暂无匹配的对话记录。</div>`
             : msgs.slice(-24).reverse().map((m) => `
               <div class="list-item">
                 <div style="min-width:0;flex:1;">
                   <div style="font-size:11.5px;color:${m.role === "user" ? "var(--human)" : "var(--digital)"};margin-bottom:3px;">
-                    ${m.role === "user" ? "你" : "Helix"}${m.contextBadge ? ` · ${esc(m.contextBadge)}` : ""}
+                    ${m.role === "user" ? "你" : "Helix"}${m.sessionId && sessionTitleMap.has(m.sessionId) ? ` · <span class="kind-tag">${esc(sessionTitleMap.get(m.sessionId))}</span>` : ""}${m.contextBadge ? ` · ${esc(m.contextBadge)}` : ""}
                   </div>
                   <div style="font-size:12.5px;color:#dbe6f8;word-break:break-word;">${esc((m.content || "").slice(0, 180))}${(m.content || "").length > 180 ? "…" : ""}</div>
                 </div>
@@ -543,16 +603,16 @@
       const runs = state.recentActionRuns || [];
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>关于 Helix v0.16</h2>
-          <p>人的数字延伸 · 零闪屏、双螺旋状态联动、受控上下文与意图即准备</p>
+          <h2>关于 Helix v0.17</h2>
+          <p>人的数字延伸 · 分级深度感知（UIA + 按需单帧视觉）、多会话可编辑标题、零闪屏与双螺旋状态联动</p>
         </div>
         <div class="card">
-          <div class="card-title">v0.16 核心升级</div>
+          <div class="card-title">v0.17 核心升级</div>
           <ul style="margin-left:18px;font-size:12.5px;color:var(--text-secondary);line-height:1.8;">
-            <li><strong>闪屏根治</strong>：DWM Cloak + WebView2 透明预初始化 + 固定舞台 <code>SetWindowRgn</code> 零尺寸跳变展开/收起</li>
-            <li><strong>统一权威状态源 &amp; 双螺旋联动</strong>：11 种阶段纯函数映射，青链=输入与感知，紫链=推理与行动，横档=理解与验证</li>
-            <li><strong>Matter 事情与受控 Token 上下文</strong>：按事情隔离对话、按预算组装上下文并记录来源审计</li>
-            <li><strong>意图即准备与真实校验</strong>：仅启动已授权资源，Win32 句柄与剪贴板 SHA-256 读回校验，绝不谎报成功</li>
+            <li><strong>分级深度感知（Tier 1 UIA + Tier 2 按需单帧视觉）</strong>：唤醒瞬间无感读懂浏览器网址、零剪贴板污染的选中文本与焦点段落；遇到图表或画面时才按需抓取单帧目标窗口，自动屏蔽密码框</li>
+            <li><strong>Sense Whisper 透明感知条</strong>：输入框上方一行呈现当前感知来源，一键 <code>✕</code> 本轮暂停附带感知，隐私边界完全透明可控</li>
+            <li><strong>多会话独立归档 &amp; 标题随时可改</strong>：右上角 <code>+</code> 开启新会话而非清空历史；顶部栏支持直接内联改名、抽屉切换与搜索，不同会话上下文严格隔离</li>
+            <li><strong>零闪屏 &amp; 统一双螺旋联动</strong>：DWM Cloak + 固定舞台 <code>SetWindowRgn</code>，11 种权威阶段实时驱动双螺旋与受控行动校验闭环</li>
           </ul>
         </div>
         <div class="card">
@@ -653,6 +713,54 @@
       el.addEventListener("click", () => send({ action: "selectMatter", id: el.dataset.selectMatter }));
     });
 
+    document.getElementById("btnNewSessionSettings")?.addEventListener("click", () => {
+      editingSessionId = null;
+      send({ action: "newSession" });
+    });
+    contentPane.querySelectorAll("[data-switch-sess]").forEach((el) => {
+      el.addEventListener("click", () => {
+        editingSessionId = null;
+        send({ action: "switchSession", id: el.dataset.switchSess });
+      });
+    });
+    contentPane.querySelectorAll("[data-edit-sess]").forEach((el) => {
+      el.addEventListener("click", () => {
+        editingSessionId = el.dataset.editSess;
+        renderContent();
+        const inp = document.getElementById("editSessTitleInput");
+        if (inp) { inp.focus(); inp.select(); }
+      });
+    });
+    contentPane.querySelectorAll("[data-save-sess-title]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const val = document.getElementById("editSessTitleInput")?.value?.trim() || "";
+        const sid = el.dataset.saveSessTitle;
+        editingSessionId = null;
+        if (val) send({ action: "renameSession", id: sid, title: val });
+        else renderContent();
+      });
+    });
+    contentPane.querySelectorAll("[data-cancel-sess-title]").forEach((el) => {
+      el.addEventListener("click", () => { editingSessionId = null; renderContent(); });
+    });
+    document.getElementById("editSessTitleInput")?.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        contentPane.querySelector("[data-save-sess-title]")?.click();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        editingSessionId = null;
+        renderContent();
+      }
+    });
+    contentPane.querySelectorAll("[data-del-sess]").forEach((el) => {
+      el.addEventListener("click", () => {
+        editingSessionId = null;
+        send({ action: "deleteSession", id: el.dataset.delSess });
+      });
+    });
+
     document.getElementById("btnAddNote")?.addEventListener("click", () => {
       const content = document.getElementById("noteInput").value.trim();
       const category = document.getElementById("noteCat").value;
@@ -665,7 +773,7 @@
     contentPane.querySelectorAll("[data-del-msg]").forEach((el) => {
       el.addEventListener("click", () => send({ action: "deleteMessage", id: el.dataset.delMsg }));
     });
-    document.getElementById("btnClearAllMsgs")?.addEventListener("click", () => send({ action: "clearMessages" }));
+    document.getElementById("btnClearAllMsgs")?.addEventListener("click", () => send({ action: "clearMessages", scope: "all" }));
     document.getElementById("memSearch")?.addEventListener("input", (e) => { memFilter = e.target.value; renderContent(); });
 
     document.getElementById("resSearch")?.addEventListener("input", (e) => { resFilter = e.target.value; renderContent(); });
@@ -759,11 +867,39 @@
       renderContent();
     } else if (payload.action === "previewOffer") {
       window.open("bubble.html", "_blank");
+    } else if (payload.action === "newSession") {
+      const id = "s-" + Date.now();
+      state.sessions.unshift({ id, title: "新对话", matterId: state.activeMatterId, preview: "", messageCount: 0, updatedAtUtc: new Date().toISOString() });
+      state.activeSessionId = id;
+      renderContent();
+      showToast("演示模式：已新建独立对话");
+    } else if (payload.action === "switchSession") {
+      state.activeSessionId = payload.id;
+      renderContent();
+      showToast("演示模式：已切换当前会话");
+    } else if (payload.action === "renameSession") {
+      const s = (state.sessions || []).find((x) => x.id === payload.id);
+      if (s && payload.title) s.title = payload.title;
+      renderContent();
+      showToast(`演示模式：已重命名为「${payload.title}」`);
+    } else if (payload.action === "deleteSession") {
+      state.sessions = (state.sessions || []).filter((x) => x.id !== payload.id);
+      state.allMessages = (state.allMessages || []).filter((m) => m.sessionId !== payload.id);
+      if (state.sessions.length === 0) {
+        const id = "s-" + Date.now();
+        state.sessions.push({ id, title: "新对话", preview: "", messageCount: 0, updatedAtUtc: new Date().toISOString() });
+      }
+      state.activeSessionId = state.sessions[0].id;
+      renderContent();
     } else if (payload.action === "addMemoryNote") {
       state.memoryNotes.push({ id: "n-" + Date.now(), category: payload.category, content: payload.content });
       renderContent();
     } else if (payload.action === "deleteMemoryNote") {
       state.memoryNotes = state.memoryNotes.filter((n) => n.id !== payload.id);
+      renderContent();
+    } else if (payload.action === "clearMessages") {
+      state.allMessages = [];
+      state.messages = [];
       renderContent();
     }
   }

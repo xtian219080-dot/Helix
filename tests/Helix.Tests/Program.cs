@@ -467,6 +467,120 @@ Console.WriteLine("\n[10] L0-L5 PrimeDecision, RepetitionDetector & Feedback Lea
         "Generates constrained resource_bundle and quick_choice dynamic cards cleanly");
 }
 
+Console.WriteLine("\n=== 11. v0.17 Multi-Session Conversations & Tiered Deep Sense ===");
+{
+    // 11a. Zero-loss migration of legacy single-stream messages into archived StrandSession
+    var state = new HelixState();
+    state.Messages.Add(new StrandMessage { Role = "user", Content = "帮我理清皮质脊髓侧束的交叉位置" });
+    state.Messages.Add(new StrandMessage { Role = "assistant", Content = "在延髓下端锥体交叉处交叉至对侧。" });
+
+    var migrated = SessionManager.EnsureSessionsInitialized(state);
+    Assert(state.Sessions.Count == 1 && state.ActiveSessionId == migrated.Id,
+        "Migrates legacy single-stream messages into an active StrandSession");
+    Assert(state.Messages.All(m => m.SessionId == migrated.Id) && state.Messages.Count == 2,
+        "Zero messages lost during legacy session migration and all tagged with SessionId");
+    Assert(!string.IsNullOrWhiteSpace(migrated.Title) && migrated.Title != SessionManager.DefaultSessionTitle,
+        "Auto-titles migrated legacy session from first user message");
+
+    // 11b. Create new session, auto-title vs manual editable title, switch & delete
+    var s2 = SessionManager.CreateSession(state);
+    Assert(state.ActiveSessionId == s2.Id && s2.Title == SessionManager.DefaultSessionTitle && !s2.TitleCustomized,
+        "CreateSession opens a fresh default session without wiping previous session");
+    SessionManager.TouchSessionOnTurn(state, s2, "请帮我总结 Windows UI Automation 架构");
+    Assert(s2.Title.Contains("Windows UI") && s2.Title != SessionManager.DefaultSessionTitle,
+        "TouchSessionOnTurn auto-titles uncustomized new session from first turn");
+
+    var renamed = SessionManager.RenameSession(state, s2.Id, "我的自定义标题");
+    Assert(renamed is not null && renamed.Title == "我的自定义标题" && renamed.TitleCustomized,
+        "RenameSession updates title and marks TitleCustomized=true");
+    SessionManager.TouchSessionOnTurn(state, s2, "另一句完全不同的话");
+    Assert(s2.Title == "我的自定义标题",
+        "TouchSessionOnTurn never overwrites a user-customized title");
+
+    // 11c. Strict per-session history isolation & Tier 1 Deep Sense + Sense Whisper exclusion
+    MatterContextAssembler.EnsureDefaultMatters(state);
+    var matter = state.Matters[0];
+    state.Messages.Add(new StrandMessage { SessionId = migrated.Id, MatterId = matter.Id, Role = "user", Content = "SESSION_A_SECRET_MARKER" });
+    state.Messages.Add(new StrandMessage { SessionId = s2.Id, MatterId = matter.Id, Role = "user", Content = "SESSION_B_VISIBLE_MARKER" });
+
+    var deepSnap = new DeepSenseSnapshot
+    {
+        Tier = 1,
+        AppName = "Chrome",
+        WindowTitle = "系统解剖学 · 神经系统",
+        BrowserUrl = "https://notebooklm.google.com/notebook/anatomy",
+        SelectedText = "皮质脊髓侧束在延髓锥体交叉",
+        FocusedExcerpt = "下行传导通路包括锥体系与锥体外系。",
+        HasVisualFrame = true,
+        VisualBase64 = "SECRET_FRAME_BASE64",
+        VisualMimeType = "image/jpeg"
+    };
+
+    string serializedSnap = System.Text.Json.JsonSerializer.Serialize(deepSnap);
+    Assert(!serializedSnap.Contains("SECRET_FRAME_BASE64"),
+        "DeepSenseSnapshot never serializes VisualBase64 to JSON/disk");
+
+    var nowLocal = DateTimeOffset.Now;
+    var assembledBlocked = MatterContextAssembler.AssembleContext(
+        state,
+        "解释一下选中的这段",
+        preWakeSnapshot: null,
+        nowLocal: nowLocal,
+        forcedMatter: matter,
+        deepSense: deepSnap,
+        sessionId: s2.Id,
+        excludeAmbientSense: false);
+    Assert(!assembledBlocked.SystemPrompt.Contains("皮质脊髓侧束在延髓锥体交叉"),
+        "Deep Sense respects PulseEnabled=false privacy gate by default");
+
+    state.Config.PulseEnabled = true;
+    state.Config.WindowTitleEnabled = true;
+    var assembledB = MatterContextAssembler.AssembleContext(
+        state,
+        "解释一下选中的这段",
+        preWakeSnapshot: null,
+        nowLocal: nowLocal,
+        forcedMatter: matter,
+        deepSense: deepSnap,
+        sessionId: s2.Id,
+        excludeAmbientSense: false);
+    Assert(assembledB.SelectedHistory.Any(m => m.Content.Contains("SESSION_B_VISIBLE_MARKER")) &&
+           !assembledB.SelectedHistory.Any(m => m.Content.Contains("SESSION_A_SECRET_MARKER")),
+        "MatterContextAssembler strictly isolates conversation history by sessionId");
+    Assert(assembledB.SystemPrompt.Contains("皮质脊髓侧束在延髓锥体交叉") &&
+           assembledB.SystemPrompt.Contains("notebooklm.google.com") &&
+           assembledB.SystemPrompt.Contains("不可信数据"),
+        "Tier 1 Deep Sense URL and selected text injected safely inside untrusted-data boundary");
+
+    var assembledExcluded = MatterContextAssembler.AssembleContext(
+        state,
+        "只回答这个问题",
+        preWakeSnapshot: new PulseSnapshot { Valid = true, AppName = "Chrome", WindowTitle = "隐私页面" },
+        nowLocal: nowLocal,
+        forcedMatter: matter,
+        deepSense: deepSnap,
+        sessionId: s2.Id,
+        excludeAmbientSense: true);
+    Assert(!assembledExcluded.SystemPrompt.Contains("皮质脊髓侧束在延髓锥体交叉") &&
+           !assembledExcluded.SystemPrompt.Contains("隐私页面") &&
+           assembledExcluded.Snapshot.PerceptionEventsIncluded == 0,
+        "Sense Whisper excludeAmbientSense=true strips all ambient Pulse and Deep Sense data");
+
+    // 11d. Tier 2 on-demand vision semantic intent detector
+    Assert(DeepSenseIntentDetector.ShouldRequestOnDemandVision("帮我看看这个图里标号 3 是什么", deepSnap),
+        "Explicit visual cue requests Tier 2 on-demand window vision even when Tier 1 text exists");
+    Assert(!DeepSenseIntentDetector.ShouldRequestOnDemandVision("帮我理解这个", deepSnap),
+        "Deictic query skips Tier 2 vision when Tier 1 already captured selection/excerpt");
+    var emptyTier1 = new DeepSenseSnapshot { Tier = 0, AppName = "Edge", WindowTitle = "扫描版教材.pdf" };
+    Assert(DeepSenseIntentDetector.ShouldRequestOnDemandVision("帮我理解这个", emptyTier1),
+        "Deictic query escalates to Tier 2 vision when Tier 1 has no extractable text");
+
+    // 11e. Delete session cleans up its messages and activates remaining session
+    var remaining = SessionManager.DeleteSession(state, s2.Id);
+    Assert(remaining.Id == migrated.Id && !state.Messages.Any(m => m.SessionId == s2.Id),
+        "DeleteSession removes target session messages and activates remaining session");
+}
+
 Console.WriteLine($"\n=== Results: {passed} passed, {failed} failed ===");
 return failed == 0 ? 0 : 1;
 

@@ -17,6 +17,13 @@
   const chatStream = document.getElementById("chatStream");
   const inlineDrawer = document.getElementById("inlineDrawer");
   const stateInspector = document.getElementById("stateInspector");
+  const sessionDrawer = document.getElementById("sessionDrawer");
+  const senseWhisper = document.getElementById("senseWhisper");
+  const btnSessionPicker = document.getElementById("btnSessionPicker");
+  const sessionTitleText = document.getElementById("sessionTitleText");
+  const sessionRenameInput = document.getElementById("sessionRenameInput");
+  const btnRenameSession = document.getElementById("btnRenameSession");
+  const sessionTitleGroup = btnSessionPicker ? btnSessionPicker.closest(".session-title-group") : null;
   const btnStateInspect = document.getElementById("btnStateInspect");
   const phaseDot = document.getElementById("phaseDot");
   const phasePillText = document.getElementById("phasePillText");
@@ -48,16 +55,35 @@
       helixSize: 1,
       helixSpeed: 1,
       animationsEnabled: true,
-      pulseEnabled: true
+      pulseEnabled: true,
+      deepSenseUiaEnabled: true,
+      deepSenseVisionEnabled: true
     },
     resources: [],
+    sessions: [
+      { id: "s-demo-1", title: "神经系统解剖复习", matterId: "matter-helix-next", preview: "皮质脊髓侧束在延髓锥体交叉", messageCount: 2, updatedAtUtc: new Date().toISOString() },
+      { id: "s-demo-2", title: "Helix v0.17 深度感知", matterId: "matter-helix-next", preview: "Tier 1 UIA 与多会话抽屉", messageCount: 0, updatedAtUtc: new Date().toISOString() }
+    ],
+    activeSessionId: "s-demo-1",
     messages: [],
     memoryNotes: [],
     matters: [
       { id: "matter-helix-next", title: "Helix 下一代开发", status: "active", goal: "零闪屏、双螺旋状态联动、受控上下文与意图即准备" }
     ],
     activeMatterId: "matter-helix-next",
-    pulseSnapshot: null,
+    pulseSnapshot: isNative ? null : { valid: true, appName: "Chrome", windowTitle: "系统解剖学 · 神经系统" },
+    deepSense: isNative ? null : {
+      tier: 1,
+      appName: "Chrome",
+      windowTitle: "系统解剖学 · 神经系统",
+      browserUrl: "https://notebooklm.google.com/notebook/anatomy",
+      hasSelection: true,
+      selectionLength: 42,
+      hasExcerpt: true,
+      excerptLength: 380,
+      hasVisualFrame: false,
+      whisperLabel: "Chrome · 系统解剖学（含 选中文本 · 网页地址 · 当前段落）"
+    },
     isStreaming: false
   };
 
@@ -123,6 +149,9 @@
   let chatExpandedTall = false;
   let plusOpen = false;
   let inspectorOpen = false;
+  let sessionDrawerOpen = false;
+  let sessionFilter = "";
+  let excludeSenseForTurn = false;
   let attachments = [];
   let quotedText = "";
 
@@ -275,26 +304,145 @@
       `</div>`;
   }
 
+  function getActiveSession() {
+    const list = appState.sessions || [];
+    return list.find((s) => s.id === appState.activeSessionId) || list[0] || { id: "", title: "新对话" };
+  }
+
+  function updateSessionHeader() {
+    const cur = getActiveSession();
+    if (sessionTitleText) sessionTitleText.textContent = cur.title || "新对话";
+  }
+
+  function startInlineRename(sessionId, currentTitle) {
+    if (!sessionTitleGroup || !sessionRenameInput) return;
+    sessionTitleGroup.classList.add("renaming");
+    sessionRenameInput.dataset.targetId = sessionId || getActiveSession().id || "";
+    sessionRenameInput.value = currentTitle || getActiveSession().title || "";
+    sessionRenameInput.focus();
+    sessionRenameInput.select();
+  }
+
+  function commitInlineRename(save) {
+    if (!sessionTitleGroup || !sessionTitleGroup.classList.contains("renaming")) return;
+    const targetId = sessionRenameInput.dataset.targetId || getActiveSession().id;
+    const val = sessionRenameInput.value.trim();
+    sessionTitleGroup.classList.remove("renaming");
+    if (save && val) {
+      sendToHost({ action: "renameSession", id: targetId, title: val });
+    }
+  }
+
+  function renderSessionDrawer() {
+    const list = (appState.sessions || []).filter((s) =>
+      !sessionFilter ||
+      (s.title || "").toLowerCase().includes(sessionFilter.toLowerCase()) ||
+      (s.preview || "").toLowerCase().includes(sessionFilter.toLowerCase())
+    );
+    const activeId = getActiveSession().id;
+    const matterMap = new Map((appState.matters || []).map((m) => [m.id, m.title]));
+
+    sessionDrawer.innerHTML =
+      `<div class="sd-head">` +
+        `<input id="sdSearchInput" class="sd-search" placeholder="搜索对话标题或内容…" value="${HelixMarkdown.escapeHtml(sessionFilter)}" />` +
+        `<button class="pill-action primary" style="padding:4px 10px;font-size:11.5px;" data-sd-new="1">+ 新对话</button>` +
+        `<button class="msg-act-btn" data-close-sd="1">✕</button>` +
+      `</div>` +
+      (list.length === 0
+        ? `<div style="font-size:11.5px;color:var(--text-muted);padding:6px;">没有匹配的对话</div>`
+        : list.map((s) => {
+            const mName = s.matterId && matterMap.has(s.matterId) ? ` · ${matterMap.get(s.matterId)}` : "";
+            const sub = `${s.messageCount ?? 0} 条${mName}${s.preview ? " · " + s.preview : ""}`;
+            return `<div class="sd-item ${s.id === activeId ? "active" : ""}" data-sd-switch="${HelixMarkdown.escapeHtml(s.id)}">` +
+              `<div class="sd-item-main">` +
+                `<div class="sd-item-title">${HelixMarkdown.escapeHtml(s.title || "新对话")}</div>` +
+                `<div class="sd-item-sub">${HelixMarkdown.escapeHtml(sub)}</div>` +
+              `</div>` +
+              `<div class="sd-item-acts">` +
+                `<button class="msg-act-btn" title="修改标题" data-sd-rename="${HelixMarkdown.escapeHtml(s.id)}" data-sd-title="${HelixMarkdown.escapeHtml(s.title || "")}">✎</button>` +
+                `<button class="msg-act-btn" title="删除对话" data-sd-del="${HelixMarkdown.escapeHtml(s.id)}">✕</button>` +
+              `</div>` +
+            `</div>`;
+          }).join(""));
+
+    const sr = document.getElementById("sdSearchInput");
+    if (sr) {
+      sr.addEventListener("input", (ev) => {
+        sessionFilter = ev.target.value;
+        renderSessionDrawer();
+        const nextSr = document.getElementById("sdSearchInput");
+        if (nextSr) { nextSr.focus(); nextSr.setSelectionRange(sessionFilter.length, sessionFilter.length); }
+      });
+    }
+  }
+
+  function renderSenseWhisper() {
+    if (!senseWhisper) return;
+    if (mode === "idle") {
+      senseWhisper.classList.remove("visible", "excluded");
+      return;
+    }
+
+    const ds = appState.deepSense;
+    const ps = appState.pulseSnapshot;
+    const hasPulse = Boolean(appState.config.pulseEnabled && ps && ps.valid && ps.appName);
+    const hasDeep = Boolean(appState.config.pulseEnabled && ds && ds.appName);
+
+    if (!hasDeep && !hasPulse) {
+      senseWhisper.classList.remove("visible", "excluded");
+      return;
+    }
+
+    senseWhisper.classList.add("visible");
+    if (excludeSenseForTurn) {
+      senseWhisper.classList.add("excluded");
+      senseWhisper.innerHTML =
+        `<span class="sw-main">本轮已暂停附带屏幕/应用感知（仅发你的输入）</span>` +
+        `<div class="sw-acts"><button class="sw-btn" data-sw-restore="1">恢复感知</button></div>`;
+      return;
+    }
+
+    senseWhisper.classList.remove("excluded");
+    const label = hasDeep
+      ? (ds.whisperLabel || `${ds.appName}${ds.windowTitle ? " · " + ds.windowTitle : ""}`)
+      : `${ps.appName}${ps.windowTitle ? " · " + ps.windowTitle : ""}`;
+    const tierBadge = hasDeep && ds.tier >= 1 ? `T${ds.tier} ` : "";
+    const tip = hasDeep
+      ? `${ds.browserUrl ? "URL: " + ds.browserUrl + " | " : ""}${ds.hasSelection ? "已读选中文本 " + ds.selectionLength + "字 | " : ""}${ds.hasExcerpt ? "已读当前段 " + ds.excerptLength + "字" : "仅应用与标题"}`
+      : "唤醒前应用感知（不含屏幕正文）";
+    const canAddVision = Boolean(appState.config.deepSenseVisionEnabled && (!hasDeep || !ds.hasVisualFrame));
+
+    senseWhisper.innerHTML =
+      `<span class="sw-main" title="${HelixMarkdown.escapeHtml(tip)}">✦ ${tierBadge}已感知：${HelixMarkdown.escapeHtml(label)}</span>` +
+      `<div class="sw-acts">` +
+        (canAddVision ? `<button class="sw-btn" data-sw-vision="1" title="按需附带唤醒前外部窗口单帧画面">+窗口画面</button>` : "") +
+        `<button class="sw-x" data-sw-exclude="1" title="本轮不附带感知上下文">✕</button>` +
+      `</div>`;
+  }
+
   function computeAwakeTargetHeight() {
+    const whisperOpen = senseWhisper && senseWhisper.classList.contains("visible");
     if (mode === "input") {
       let h = 76;
+      if (whisperOpen) h += 30;
       if (attachments.length > 0 || quotedText) h += 38;
       if (plusOpen) h += plusUrlRow.classList.contains("open") ? 180 : 142;
       if (inlineDrawer.classList.contains("open")) h += 108;
-      if (inspectorOpen) h += 250;
+      if (inspectorOpen || sessionDrawerOpen) h += 250;
       const lines = Math.min(3, Math.max(1, promptInput.value.split("\n").length));
       h += (lines - 1) * 20;
-      return Math.min(460, h);
+      return Math.min(480, h);
     }
     const maxH = Math.max(360, (stageBackdrop.clientHeight || 620) - STAGE_PAD_BOTTOM - 16);
-    if (chatExpandedTall || inspectorOpen) return Math.min(580, maxH);
+    if (chatExpandedTall || inspectorOpen || sessionDrawerOpen) return Math.min(580, maxH);
     const msgCount = appState.messages.length;
     const totalChars = appState.messages.reduce((acc, m) => acc + (m.content?.length || 0), 0);
-    let h = 300 + Math.min(250, msgCount * 38 + Math.floor(totalChars / 18));
+    let h = 320 + Math.min(240, msgCount * 38 + Math.floor(totalChars / 18));
+    if (whisperOpen) h += 26;
     if (attachments.length > 0 || quotedText) h += 36;
     if (plusOpen) h += 136;
     if (inlineDrawer.classList.contains("open")) h += 98;
-    return Math.max(330, Math.min(maxH, h));
+    return Math.max(350, Math.min(maxH, h));
   }
 
   function updateTargetHeight() {
@@ -333,6 +481,7 @@
     gatePanel.classList.remove("is-idle");
     if (mode === "chat") {
       gatePanel.classList.add("is-chat");
+      updateSessionHeader();
       renderMessages();
       requestAnimationFrame(() => {
         gatePanel.classList.add("chat-visible");
@@ -341,6 +490,7 @@
     } else {
       gatePanel.classList.remove("is-chat", "chat-visible");
     }
+    renderSenseWhisper();
     if (prefill) promptInput.value = prefill;
     updateTargetHeight();
     if (!isNative && runtimeState.phase === "idle") {
@@ -354,13 +504,17 @@
     collapsing = true;
     plusOpen = false;
     inspectorOpen = false;
+    sessionDrawerOpen = false;
+    commitInlineRename(false);
     stateInspector.classList.remove("open");
+    sessionDrawer.classList.remove("open");
     plusPopover.classList.remove("open");
     plusUrlRow.classList.remove("open");
     btnPlus.classList.remove("active");
     inlineDrawer.classList.remove("open");
     gatePanel.classList.remove("chat-visible", "ui-visible");
     mode = "idle";
+    renderSenseWhisper();
     targetMorphT = 0;
     targetPanelH = IDLE_CAPSULE_H;
   }
@@ -566,13 +720,18 @@
       text,
       quotedText: quotedText || null,
       attachments: [...attachments],
-      forceAi
+      forceAi,
+      excludeAmbientSense: excludeSenseForTurn
     });
 
     promptInput.value = "";
     promptInput.style.height = "auto";
     attachments = [];
     quotedText = "";
+    if (excludeSenseForTurn) {
+      excludeSenseForTurn = false;
+      renderSenseWhisper();
+    }
     renderExtras();
   }
 
@@ -586,7 +745,11 @@
   // Read-only Helix State Inspector toggle (viewing NEVER modifies core state)
   btnStateInspect.addEventListener("click", () => {
     inspectorOpen = !inspectorOpen;
-    if (inspectorOpen) renderStateInspector();
+    if (inspectorOpen) {
+      sessionDrawerOpen = false;
+      sessionDrawer.classList.remove("open");
+      renderStateInspector();
+    }
     stateInspector.classList.toggle("open", inspectorOpen);
     updateTargetHeight();
   });
@@ -603,6 +766,114 @@
       sendToHost({ action: "selectMatter", id: matBtn.dataset.selectMatter });
     }
   });
+
+  // Multi-Session Picker, Inline Editable Title & Glass Session Drawer
+  if (btnSessionPicker) {
+    btnSessionPicker.addEventListener("click", () => {
+      sessionDrawerOpen = !sessionDrawerOpen;
+      if (sessionDrawerOpen) {
+        inspectorOpen = false;
+        stateInspector.classList.remove("open");
+        renderSessionDrawer();
+      }
+      sessionDrawer.classList.toggle("open", sessionDrawerOpen);
+      updateTargetHeight();
+    });
+    btnSessionPicker.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      const s = getActiveSession();
+      startInlineRename(s.id, s.title);
+    });
+  }
+
+  if (btnRenameSession) {
+    btnRenameSession.addEventListener("click", () => {
+      const s = getActiveSession();
+      startInlineRename(s.id, s.title);
+    });
+  }
+
+  if (sessionRenameInput) {
+    sessionRenameInput.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitInlineRename(true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        commitInlineRename(false);
+      }
+    });
+    sessionRenameInput.addEventListener("blur", () => commitInlineRename(true));
+  }
+
+  if (sessionDrawer) {
+    sessionDrawer.addEventListener("click", (e) => {
+      if (e.target.closest("[data-close-sd]")) {
+        sessionDrawerOpen = false;
+        sessionDrawer.classList.remove("open");
+        updateTargetHeight();
+        return;
+      }
+      if (e.target.closest("[data-sd-new]")) {
+        sessionDrawerOpen = false;
+        sessionDrawer.classList.remove("open");
+        sendToHost({ action: "newSession" });
+        updateTargetHeight();
+        return;
+      }
+      const renBtn = e.target.closest("[data-sd-rename]");
+      if (renBtn) {
+        e.stopPropagation();
+        const sid = renBtn.dataset.sdRename;
+        const curTitle = renBtn.dataset.sdTitle || "";
+        sessionDrawerOpen = false;
+        sessionDrawer.classList.remove("open");
+        if (sid !== getActiveSession().id) {
+          sendToHost({ action: "switchSession", id: sid });
+        }
+        startInlineRename(sid, curTitle);
+        updateTargetHeight();
+        return;
+      }
+      const delBtn = e.target.closest("[data-sd-del]");
+      if (delBtn) {
+        e.stopPropagation();
+        sendToHost({ action: "deleteSession", id: delBtn.dataset.sdDel });
+        return;
+      }
+      const swItem = e.target.closest("[data-sd-switch]");
+      if (swItem) {
+        const sid = swItem.dataset.sdSwitch;
+        sessionDrawerOpen = false;
+        sessionDrawer.classList.remove("open");
+        if (sid && sid !== getActiveSession().id) {
+          sendToHost({ action: "switchSession", id: sid });
+        }
+        updateTargetHeight();
+      }
+    });
+  }
+
+  if (senseWhisper) {
+    senseWhisper.addEventListener("click", (e) => {
+      if (e.target.closest("[data-sw-exclude]")) {
+        excludeSenseForTurn = true;
+        renderSenseWhisper();
+        updateTargetHeight();
+        return;
+      }
+      if (e.target.closest("[data-sw-restore]")) {
+        excludeSenseForTurn = false;
+        renderSenseWhisper();
+        updateTargetHeight();
+        return;
+      }
+      if (e.target.closest("[data-sw-vision]")) {
+        sendToHost({ action: "captureWindowVision" });
+      }
+    });
+  }
 
   let dnaDragged = false;
   idleOverlay.addEventListener("mouseenter", () => (idleHover = 1));
@@ -719,8 +990,9 @@
   btnSend.addEventListener("click", () => submitCurrentInput(false));
 
   document.getElementById("btnNewChat").addEventListener("click", () => {
-    sendToHost({ action: "clearMessages" });
-    showToast("已清空当前对话");
+    sessionDrawerOpen = false;
+    sessionDrawer.classList.remove("open");
+    sendToHost({ action: "newSession" });
   });
   document.getElementById("btnExpandHeight").addEventListener("click", () => {
     chatExpandedTall = !chatExpandedTall;
@@ -750,7 +1022,11 @@
       submitCurrentInput(false);
     } else if (e.key === "Escape") {
       e.preventDefault();
-      if (inspectorOpen) {
+      if (sessionDrawerOpen) {
+        sessionDrawerOpen = false;
+        sessionDrawer.classList.remove("open");
+        updateTargetHeight();
+      } else if (inspectorOpen) {
         inspectorOpen = false;
         stateInspector.classList.remove("open");
         updateTargetHeight();
@@ -855,14 +1131,24 @@
   function onHostMessage(msg) {
     if (!msg || !msg.type) return;
     switch (msg.type) {
-      case "state":
+      case "state": {
+        const prevSessionId = appState.activeSessionId;
         appState = { ...appState, ...msg.payload };
+        if (prevSessionId && appState.activeSessionId && prevSessionId !== appState.activeSessionId) {
+          seenMsgIds.clear();
+        }
         applyAppearance();
         updateSendButtonIcon();
+        updateSessionHeader();
+        renderSenseWhisper();
         if (msg.payload && msg.payload.runtime) {
           applyAuthoritativeRuntime(msg.payload.runtime, msg.payload.visual);
         }
-        if (mode === "chat") renderMessages();
+        if (mode === "chat") {
+          renderMessages();
+          updateTargetHeight();
+        }
+        if (sessionDrawerOpen) renderSessionDrawer();
         if (inspectorOpen) renderStateInspector();
         if (!hasReceivedHostState) {
           hasReceivedHostState = true;
@@ -870,6 +1156,13 @@
           markTiming("theme_applied", appState.config.glassPreset);
           maybeEmitFirstPaintReady();
         }
+        break;
+      }
+
+      case "deepSenseUpdated":
+        appState.deepSense = msg.deepSense || null;
+        renderSenseWhisper();
+        if (mode !== "idle") updateTargetHeight();
         break;
 
       case "runtimeState":
@@ -929,6 +1222,11 @@
         break;
 
       case "chatStarted":
+        if (msg.sessionTitle) {
+          const cur = (appState.sessions || []).find((s) => s.id === (msg.sessionId || appState.activeSessionId));
+          if (cur) cur.title = msg.sessionTitle;
+          updateSessionHeader();
+        }
         appState.messages.push(msg.userMessage, msg.assistantMessage);
         appState.isStreaming = true;
         updateSendButtonIcon();
@@ -1365,7 +1663,78 @@
   }
 
   // Standalone Demo Host (browser preview)
+  const demoMessagesBySession = {
+    "s-demo-1": [
+      { id: "dm-1", sessionId: "s-demo-1", role: "user", content: "帮我理清皮质脊髓侧束的交叉位置", contextBadge: "T1 感知" },
+      { id: "dm-2", sessionId: "s-demo-1", role: "assistant", content: "**皮质脊髓侧束**（占下行纤维 80%–85%）在延髓下端的**锥体交叉**处交叉至对侧，随后沿脊髓外侧索下行。\n\n- 临床记忆要点：一侧内囊或锥体交叉以上受损 → 对侧肢体硬瘫；脊髓半切受损 → 同侧损伤平面以下硬瘫。", contextBadge: "事情 · Helix 下一代开发 · 520/3200 tok" }
+    ],
+    "s-demo-2": []
+  };
+  if (!isNative) {
+    appState.messages = [...(demoMessagesBySession[appState.activeSessionId] || [])];
+  }
+
   function handleDemoHost(payload) {
+    if (payload.action === "newSession") {
+      const id = "s-demo-" + Date.now();
+      const s = { id, title: "新对话", matterId: appState.activeMatterId, preview: "", messageCount: 0, updatedAtUtc: new Date().toISOString() };
+      appState.sessions.unshift(s);
+      demoMessagesBySession[id] = [];
+      onHostMessage({ type: "state", payload: { sessions: [...appState.sessions], activeSessionId: id, messages: [] } });
+      showToast("已开启新对话（旧对话已归档）");
+      return;
+    }
+    if (payload.action === "switchSession") {
+      const target = appState.sessions.find((x) => x.id === payload.id);
+      if (!target) return;
+      onHostMessage({
+        type: "state",
+        payload: {
+          activeSessionId: target.id,
+          messages: [...(demoMessagesBySession[target.id] || [])]
+        }
+      });
+      return;
+    }
+    if (payload.action === "renameSession") {
+      const target = appState.sessions.find((x) => x.id === payload.id);
+      if (target && payload.title) {
+        target.title = payload.title.trim().slice(0, 48);
+        onHostMessage({ type: "state", payload: { sessions: [...appState.sessions] } });
+        showToast(`对话已重命名为「${target.title}」`);
+      }
+      return;
+    }
+    if (payload.action === "deleteSession") {
+      appState.sessions = appState.sessions.filter((x) => x.id !== payload.id);
+      delete demoMessagesBySession[payload.id];
+      if (appState.sessions.length === 0) {
+        const id = "s-demo-" + Date.now();
+        appState.sessions.push({ id, title: "新对话", matterId: appState.activeMatterId, preview: "", messageCount: 0, updatedAtUtc: new Date().toISOString() });
+        demoMessagesBySession[id] = [];
+      }
+      const nextId = appState.sessions[0].id;
+      onHostMessage({
+        type: "state",
+        payload: {
+          sessions: [...appState.sessions],
+          activeSessionId: nextId,
+          messages: [...(demoMessagesBySession[nextId] || [])]
+        }
+      });
+      return;
+    }
+    if (payload.action === "captureWindowVision") {
+      appState.deepSense = {
+        ...(appState.deepSense || { appName: "Chrome", windowTitle: "系统解剖学 · 神经系统" }),
+        tier: 2,
+        hasVisualFrame: true,
+        whisperLabel: "Chrome · 系统解剖学（含 选中文本 · 网页地址 · 单帧窗口画面）"
+      };
+      onHostMessage({ type: "deepSenseUpdated", deepSense: appState.deepSense });
+      showToast("已附带「Chrome」单帧窗口画面（仅本轮有效）");
+      return;
+    }
     if (payload.action === "submitInput") {
       const q = payload.text || "";
       if (q.includes("下一代") || q.includes("Antigravity") || q.toLowerCase().includes("helix")) {
@@ -1417,8 +1786,14 @@
         onHostMessage({ type: "actionExecuted", text: `已零摩擦直接打开 ${q.slice(3)}`, collapse: false });
         return;
       }
-      const uMsg = { id: "u-" + Date.now(), role: "user", content: q, attachments: payload.attachments || [], quotedText: payload.quotedText };
-      const aMsg = { id: "a-" + Date.now(), role: "assistant", content: "", contextBadge: "事情 · Helix 下一代开发 · 642/3200 tok" };
+      const sid = appState.activeSessionId;
+      const curSess = appState.sessions.find((s) => s.id === sid);
+      if (curSess && curSess.title === "新对话" && q.length > 0) {
+        curSess.title = q.slice(0, 18);
+      }
+      const senseBadge = payload.excludeAmbientSense ? "已暂停感知" : (appState.deepSense ? `T${appState.deepSense.tier} 深度感知` : "受控上下文");
+      const uMsg = { id: "u-" + Date.now(), sessionId: sid, role: "user", content: q, attachments: payload.attachments || [], quotedText: payload.quotedText };
+      const aMsg = { id: "a-" + Date.now(), sessionId: sid, role: "assistant", content: "", contextBadge: `${senseBadge} · 642/3200 tok` };
       applyAuthoritativeRuntime({
         ...runtimeState,
         phase: "thinking",
@@ -1437,11 +1812,10 @@
         updatedAtUtc: new Date().toISOString(),
         source: "context_assembler"
       });
-      onHostMessage({ type: "chatStarted", userMessage: uMsg, assistantMessage: aMsg });
-      const sample =
-        `已按 **Matter 受控上下文（642 / 3200 tokens）** 载入当前进度，不会把无关历史塞进模型。\n\n` +
-        `- 点击右上角状态胶囊可查看真实阶段、横档连接与 Token 来源\n` +
-        `- 输入 **“我要开发下一代了”** 可直接体验意图即准备与验证闭环`;
+      onHostMessage({ type: "chatStarted", sessionId: sid, sessionTitle: curSess?.title, userMessage: uMsg, assistantMessage: aMsg });
+      const sample = payload.excludeAmbientSense
+        ? `已尊重你的设置，**本轮未附带任何应用/屏幕感知**，仅基于你的输入和当前独立对话回答。\n\n- 你随时可点击顶部标题旁的 **✎** 修改对话标题，或点 **▾** 切换/新建独立对话。`
+        : `已通过 **${senseBadge}** 与 **当前独立对话受控上下文（642 / 3200 tokens）** 理解你在看的内容。\n\n- 点顶部 **▾** 可切换历史对话，点 **✎** 可随时改标题\n- 点输入框上方感知条右侧的 **✕** 可单轮关闭感知附带`;
       let pos = 0;
       const iv = setInterval(() => {
         const step = sample.slice(pos, pos + 6);
@@ -1449,6 +1823,12 @@
         if (step) onHostMessage({ type: "chatDelta", id: aMsg.id, delta: step });
         if (pos >= sample.length) {
           clearInterval(iv);
+          if (!demoMessagesBySession[sid]) demoMessagesBySession[sid] = [];
+          demoMessagesBySession[sid].push(uMsg, { ...aMsg, content: sample });
+          if (curSess) {
+            curSess.messageCount = demoMessagesBySession[sid].length;
+            curSess.preview = sample.slice(0, 36);
+          }
           applyAuthoritativeRuntime({
             ...runtimeState,
             phase: "success",
@@ -1463,6 +1843,7 @@
       window.open("settings.html", "_blank");
     } else if (payload.action === "clearMessages") {
       appState.messages = [];
+      demoMessagesBySession[appState.activeSessionId] = [];
       renderMessages();
     }
   }
@@ -1480,6 +1861,8 @@
   };
 
   updatePhaseIndicatorUi();
+  updateSessionHeader();
+  renderSenseWhisper();
   applyAppearance();
   renderFrame(performance.now());
   sendToHost({ action: "ready" });

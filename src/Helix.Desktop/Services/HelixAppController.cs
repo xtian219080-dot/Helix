@@ -51,6 +51,10 @@ public sealed class HelixAppController : IDisposable
     private bool _isStreaming;
     private bool _isGateExpanded;
     private string _lastPublishedPerceptionKey = "";
+    private IntPtr _lastExternalHwnd = IntPtr.Zero;
+    private string _lastExternalExePath = "";
+    private string _lastExternalTitle = "";
+    private DeepSenseSnapshot? _activeDeepSense;
 
     public HelixState State { get; private set; }
     public HelixRuntimeStore Runtime => _runtime;
@@ -74,6 +78,7 @@ public sealed class HelixAppController : IDisposable
 
         State = InitializeOrMigrateState(localAppData);
         MatterContextAssembler.EnsureDefaultMatters(State);
+        SessionManager.EnsureSessionsInitialized(State);
         LoadApiKeyFromVault();
         State.Config.AutoStart = AutoStartHelper.IsEnabled();
 
@@ -247,7 +252,11 @@ public sealed class HelixAppController : IDisposable
     public void SetGateExpanded(bool expanded)
     {
         _isGateExpanded = expanded;
-        if (expanded) HideBubble();
+        if (expanded)
+        {
+            HideBubble();
+            _ = CaptureDeepSenseOnWakeAsync();
+        }
 
         var cur = _runtime.GetSnapshot().PhaseEnum;
         if (!_isStreaming && cur is not (HelixPhase.Acting or HelixPhase.Verifying or HelixPhase.Thinking))
@@ -257,6 +266,32 @@ public sealed class HelixAppController : IDisposable
                 "gate_surface",
                 expanded ? "用户唤醒 Helix" : "用户收起为双螺旋");
         }
+    }
+
+    private async Task CaptureDeepSenseOnWakeAsync()
+    {
+        if (!State.Config.PulseEnabled || !State.Config.ShareActivityWithAi)
+        {
+            _activeDeepSense = null;
+            return;
+        }
+
+        IntPtr hwnd = _lastExternalHwnd;
+        string exe = _lastExternalExePath;
+        string title = _lastExternalTitle;
+        if (hwnd == IntPtr.Zero || string.IsNullOrWhiteSpace(exe))
+            return;
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+            var snap = await DeepSenseCollector.CaptureTier1Async(hwnd, exe, title, State.Config, cts.Token);
+            if (snap is null) return;
+
+            _activeDeepSense = snap;
+            GateWindow?.PostToWeb(new { type = "deepSenseUpdated", deepSense = snap.ToUiPreviewDto() });
+        }
+        catch { }
     }
 
     public void OpenSettings(string? initialTab = null)
@@ -337,7 +372,20 @@ public sealed class HelixAppController : IDisposable
 
     public object BuildFullUiPayload()
     {
+        var activeSession = SessionManager.EnsureSessionsInitialized(State);
         var snap = _runtime.GetSnapshot();
+        var sessionDtos = State.Sessions.Select(s => new
+        {
+            id = s.Id,
+            title = s.Title,
+            titleCustomized = s.TitleCustomized,
+            matterId = s.MatterId,
+            preview = s.Preview,
+            createdAtUtc = s.CreatedAtUtc,
+            updatedAtUtc = s.UpdatedAtUtc,
+            messageCount = State.Messages.Count(m => m.SessionId == s.Id)
+        }).ToList();
+
         return new
         {
             version = State.Version,
@@ -346,7 +394,10 @@ public sealed class HelixAppController : IDisposable
             apiKeyMask = MaskKey(_apiKey),
             apiPresets = NexusPromptBuilder.BuiltInPresets,
             resources = State.Resources,
-            messages = State.Messages,
+            sessions = sessionDtos,
+            activeSessionId = activeSession.Id,
+            messages = SessionManager.GetMessagesForSession(State, activeSession.Id),
+            allMessages = State.Messages,
             memoryNotes = State.MemoryNotes,
             pairRules = State.PairRules,
             sceneRules = State.SceneRules,
@@ -357,6 +408,9 @@ public sealed class HelixAppController : IDisposable
             adaptation = State.Adaptation,
             automationLogs = State.AutomationLogs.TakeLastCompat(12).ToList(),
             senseCapabilities = SenseCapabilityRegistry.EvaluateCapabilities(State.Config, _pulse.LastExternalSnapshot.Valid),
+            deepSense = _activeDeepSense is not null && _activeDeepSense.IsFresh(DateTimeOffset.UtcNow)
+                ? _activeDeepSense.ToUiPreviewDto()
+                : null,
             startupMilestones = StartupTracer.GetSnapshot(),
             runtime = snap,
             visual = HelixVisualMapper.DeriveHelixVisual(snap),
@@ -610,11 +664,116 @@ public sealed class HelixAppController : IDisposable
                 break;
             }
 
+            case "newSession":
+            {
+                string? title = root.TryGetProperty("title", out var tEl) ? tEl.GetString() : null;
+                string? matterId = root.TryGetProperty("matterId", out var mEl) ? mEl.GetString() : State.ActiveMatterId;
+                SessionManager.CreateSession(State, title, matterId, customized: !string.IsNullOrWhiteSpace(title));
+                SaveState();
+                BroadcastState();
+                GateWindow?.PostToWeb(new { type = "toast", text = "已开启新对话，旧对话已归档保留" });
+                break;
+            }
+
+            case "switchSession":
+            {
+                string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                var switched = SessionManager.SwitchSession(State, id);
+                if (switched is not null)
+                {
+                    if (!string.IsNullOrWhiteSpace(switched.MatterId) && State.Matters.Any(m => m.Id == switched.MatterId))
+                    {
+                        var mat = MatterContextAssembler.SetActiveMatter(State, switched.MatterId);
+                        _runtime.Update(
+                            source: "session_switch",
+                            activeMatter: new ActiveMatterRef { Id = mat.Id, Title = mat.Title, Status = mat.Status, Goal = mat.Goal, UpdatedAtUtc = mat.UpdatedAtUtc });
+                    }
+                    SaveState();
+                    BroadcastState();
+                }
+                break;
+            }
+
+            case "renameSession":
+            {
+                string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : State.ActiveSessionId ?? "";
+                string newTitle = root.TryGetProperty("title", out var tEl) ? tEl.GetString() ?? "" : "";
+                var renamed = SessionManager.RenameSession(State, id, newTitle);
+                if (renamed is not null)
+                {
+                    SaveState();
+                    BroadcastState();
+                    GateWindow?.PostToWeb(new { type = "toast", text = $"对话已重命名为「{renamed.Title}」" });
+                }
+                break;
+            }
+
+            case "deleteSession":
+            {
+                string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(id))
+                {
+                    SessionManager.DeleteSession(State, id);
+                    SaveState();
+                    BroadcastState();
+                }
+                break;
+            }
+
+            case "captureWindowVision":
+            {
+                if (!State.Config.DeepSenseVisionEnabled)
+                {
+                    GateWindow?.PostToWeb(new { type = "toast", text = "请先在「设置中心 → 感知」开启按需单帧窗口视觉授权" });
+                    break;
+                }
+                if (_lastExternalHwnd == IntPtr.Zero)
+                {
+                    GateWindow?.PostToWeb(new { type = "toast", text = "尚未检测到外部应用窗口，请先切到目标窗口再唤醒" });
+                    break;
+                }
+                var cap = await Task.Run(() => DeepSenseCollector.CaptureSingleWindowFrame(_lastExternalHwnd));
+                if (!cap.Ok)
+                {
+                    GateWindow?.PostToWeb(new { type = "toast", text = "抓取当前外部窗口画面失败" });
+                    break;
+                }
+                _activeDeepSense ??= new DeepSenseSnapshot
+                {
+                    AppPath = _lastExternalExePath,
+                    AppName = LinkCatalogService.CleanDisplayName(_lastExternalExePath),
+                    WindowTitle = State.Config.WindowTitleEnabled ? _lastExternalTitle : ""
+                };
+                _activeDeepSense.CapturedAtUtc = DateTimeOffset.UtcNow;
+                _activeDeepSense.Tier = 2;
+                _activeDeepSense.HasVisualFrame = true;
+                _activeDeepSense.VisualBase64 = cap.Base64;
+                _activeDeepSense.VisualMimeType = cap.MimeType;
+                _activeDeepSense.SourceSummary = _activeDeepSense.BuildWhisperLabel();
+                GateWindow?.PostToWeb(new { type = "deepSenseUpdated", deepSense = _activeDeepSense.ToUiPreviewDto() });
+                GateWindow?.PostToWeb(new { type = "toast", text = $"已附带「{_activeDeepSense.AppName}」单帧窗口画面（仅本轮有效）" });
+                break;
+            }
+
             case "clearMessages":
-                State.Messages.Clear();
+            {
+                string scope = root.TryGetProperty("scope", out var sc) ? sc.GetString() ?? "session" : "session";
+                if (scope == "all")
+                {
+                    State.Messages.Clear();
+                    State.Sessions.Clear();
+                    SessionManager.EnsureSessionsInitialized(State);
+                }
+                else
+                {
+                    var curSess = SessionManager.EnsureSessionsInitialized(State);
+                    State.Messages.RemoveAll(m => m.SessionId == curSess.Id);
+                    curSess.Preview = "";
+                }
                 SaveState();
                 BroadcastState();
                 break;
+            }
 
             case "togglePairRule":
             {
@@ -775,7 +934,8 @@ public sealed class HelixAppController : IDisposable
         }
 
         // Send to Nexus AI!
-        await RunNexusTurnAsync(text, quotedText, attachments);
+        bool excludeSense = root.TryGetProperty("excludeAmbientSense", out var exs) && exs.GetBoolean();
+        await RunNexusTurnAsync(text, quotedText, attachments, excludeSense);
     }
 
     private async Task ExecuteIntentToPrepAsync(PlannedPrepIntent prep)
@@ -833,7 +993,7 @@ public sealed class HelixAppController : IDisposable
         }
     }
 
-    private async Task RunNexusTurnAsync(string text, string? quotedText, List<InputAttachment> attachments)
+    private async Task RunNexusTurnAsync(string text, string? quotedText, List<InputAttachment> attachments, bool excludeAmbientSense = false)
     {
         if (_isStreaming) return;
         if (string.IsNullOrWhiteSpace(State.Config.Endpoint) || string.IsNullOrWhiteSpace(State.Config.Model))
@@ -856,7 +1016,53 @@ public sealed class HelixAppController : IDisposable
         string userContent = NexusPromptBuilder.BuildUserContentText(text, quotedText, attachments);
         if (string.IsNullOrWhiteSpace(userContent) && attachments.Count == 0) return;
 
-        // Assemble budgeted, Matter-isolated context (NEVER dumps raw unlimited history!)
+        var activeSession = SessionManager.EnsureSessionsInitialized(State);
+
+        // Tier 2 on-demand single-frame window vision: ONLY if authorized, not excluded, and user references screen/diagram
+        if (!excludeAmbientSense &&
+            State.Config.PulseEnabled &&
+            State.Config.ShareActivityWithAi &&
+            State.Config.DeepSenseVisionEnabled &&
+            _lastExternalHwnd != IntPtr.Zero &&
+            (_activeDeepSense is null || !_activeDeepSense.HasVisualFrame) &&
+            DeepSenseIntentDetector.ShouldRequestOnDemandVision(userContent, _activeDeepSense))
+        {
+            var cap = await Task.Run(() => DeepSenseCollector.CaptureSingleWindowFrame(_lastExternalHwnd));
+            if (cap.Ok)
+            {
+                _activeDeepSense ??= new DeepSenseSnapshot
+                {
+                    AppPath = _lastExternalExePath,
+                    AppName = LinkCatalogService.CleanDisplayName(_lastExternalExePath),
+                    WindowTitle = State.Config.WindowTitleEnabled ? _lastExternalTitle : ""
+                };
+                _activeDeepSense.CapturedAtUtc = DateTimeOffset.UtcNow;
+                _activeDeepSense.Tier = 2;
+                _activeDeepSense.HasVisualFrame = true;
+                _activeDeepSense.VisualBase64 = cap.Base64;
+                _activeDeepSense.VisualMimeType = cap.MimeType;
+                _activeDeepSense.SourceSummary = _activeDeepSense.BuildWhisperLabel();
+                GateWindow?.PostToWeb(new { type = "deepSenseUpdated", deepSense = _activeDeepSense.ToUiPreviewDto() });
+            }
+        }
+
+        // Build ephemeral request attachments list so transient window vision frame is NEVER persisted into state.dat
+        var requestAttachments = new List<InputAttachment>(attachments);
+        if (!excludeAmbientSense &&
+            _activeDeepSense is not null &&
+            _activeDeepSense.HasVisualFrame &&
+            !string.IsNullOrEmpty(_activeDeepSense.VisualBase64))
+        {
+            requestAttachments.Add(new InputAttachment
+            {
+                Kind = "screenshot",
+                Label = $"窗口画面 · {_activeDeepSense.AppName}",
+                Base64ImageData = _activeDeepSense.VisualBase64,
+                MimeType = _activeDeepSense.VisualMimeType ?? "image/jpeg"
+            });
+        }
+
+        // Assemble budgeted, Session & Matter isolated context (NEVER dumps raw unlimited history!)
         var currentSnap = _runtime.GetSnapshot();
         var assembled = MatterContextAssembler.AssembleContext(
             State,
@@ -864,7 +1070,10 @@ public sealed class HelixAppController : IDisposable
             _pulse.LastExternalSnapshot,
             DateTimeOffset.Now,
             attachments,
-            currentSnap.Action);
+            currentSnap.Action,
+            deepSense: _activeDeepSense,
+            sessionId: activeSession.Id,
+            excludeAmbientSense: excludeAmbientSense);
 
         State.RecentContextSnapshots.Add(assembled.Snapshot);
         if (State.RecentContextSnapshots.Count > 15)
@@ -904,15 +1113,17 @@ public sealed class HelixAppController : IDisposable
 
         var userMsg = new StrandMessage
         {
+            SessionId = activeSession.Id,
             Role = "user",
             Content = userContent,
             QuotedText = quotedText,
             Attachments = attachments,
             MatterId = assembled.ActiveMatter?.Id,
-            ContextBadge = BuildContextBadge(attachments, assembled)
+            ContextBadge = BuildContextBadge(attachments, assembled, excludeAmbientSense)
         };
         var assistantMsg = new StrandMessage
         {
+            SessionId = activeSession.Id,
             Role = "assistant",
             Content = "",
             MatterId = assembled.ActiveMatter?.Id
@@ -920,6 +1131,8 @@ public sealed class HelixAppController : IDisposable
 
         State.Messages.Add(userMsg);
         State.Messages.Add(assistantMsg);
+        SessionManager.TouchSessionOnTurn(State, activeSession, userContent, null, assembled.ActiveMatter?.Id);
+
         _isStreaming = true;
         _activeChatCts = new CancellationTokenSource();
 
@@ -927,7 +1140,9 @@ public sealed class HelixAppController : IDisposable
         {
             type = "chatStarted",
             userMessage = userMsg,
-            assistantMessage = assistantMsg
+            assistantMessage = assistantMsg,
+            sessionTitle = activeSession.Title,
+            sessionId = activeSession.Id
         });
 
         var result = await _chatClient.StreamChatAsync(
@@ -937,7 +1152,7 @@ public sealed class HelixAppController : IDisposable
             assembled.SystemPrompt,
             assembled.SelectedHistory,
             userContent,
-            attachments,
+            requestAttachments,
             delta =>
             {
                 assistantMsg.Content += delta;
@@ -953,6 +1168,16 @@ public sealed class HelixAppController : IDisposable
         _isStreaming = false;
         _activeChatCts?.Dispose();
         _activeChatCts = null;
+
+        // Clear single-turn transient visual frame after use
+        if (_activeDeepSense is not null && _activeDeepSense.HasVisualFrame)
+        {
+            _activeDeepSense.HasVisualFrame = false;
+            _activeDeepSense.VisualBase64 = null;
+            _activeDeepSense.Tier = _activeDeepSense.HasTier1Content ? 1 : 0;
+            _activeDeepSense.SourceSummary = _activeDeepSense.BuildWhisperLabel();
+            GateWindow?.PostToWeb(new { type = "deepSenseUpdated", deepSense = _activeDeepSense.ToUiPreviewDto() });
+        }
 
         if (result.Success)
         {
@@ -984,11 +1209,12 @@ public sealed class HelixAppController : IDisposable
                 health: new RuntimeHealthState { Status = "error", Message = result.ErrorMessage ?? "模型调用失败", Code = "nexus_error" });
         }
 
+        SessionManager.TouchSessionOnTurn(State, activeSession, userContent, assistantMsg.Content, assembled.ActiveMatter?.Id);
+
         if (State.Config.KeepMemory)
         {
-            // Keep full raw history archived up to 240 turns locally, while prompts only load budgeted Matter turns!
-            if (State.Messages.Count > 240)
-                State.Messages.RemoveRange(0, State.Messages.Count - 240);
+            if (State.Messages.Count > 400)
+                State.Messages.RemoveRange(0, State.Messages.Count - 400);
             SaveState();
         }
 
@@ -1001,28 +1227,34 @@ public sealed class HelixAppController : IDisposable
             error = result.ErrorMessage,
             fullText = assistantMsg.Content
         });
-        SettingsWindow?.PostToWeb(new { type = "state", payload = BuildFullUiPayload() });
+        BroadcastState();
     }
 
     private async Task HandleRegenerateLastAsync()
     {
-        if (_isStreaming || State.Messages.Count < 2) return;
-        var last = State.Messages[^1];
-        if (last.Role != "assistant") return;
-        var prevUser = State.Messages[^2];
-        if (prevUser.Role != "user") return;
+        if (_isStreaming) return;
+        var activeSession = SessionManager.EnsureSessionsInitialized(State);
+        var sessMsgs = SessionManager.GetMessagesForSession(State, activeSession.Id);
+        if (sessMsgs.Count < 2) return;
+        var last = sessMsgs[^1];
+        var prevUser = sessMsgs[^2];
+        if (last.Role != "assistant" || prevUser.Role != "user") return;
 
-        State.Messages.RemoveAt(State.Messages.Count - 1);
-        State.Messages.RemoveAt(State.Messages.Count - 1);
+        State.Messages.Remove(last);
+        State.Messages.Remove(prevUser);
         await RunNexusTurnAsync(prevUser.Content, prevUser.QuotedText, prevUser.Attachments);
     }
 
-    private string? BuildContextBadge(List<InputAttachment> attachments, AssembledContextResult? assembled = null)
+    private string? BuildContextBadge(List<InputAttachment> attachments, AssembledContextResult? assembled = null, bool excludeAmbientSense = false)
     {
         var tags = new List<string>();
         if (assembled?.ActiveMatter is not null)
             tags.Add($"事情 · {assembled.ActiveMatter.Title}");
-        if (State.Config.PulseEnabled && State.Config.ShareActivityWithAi &&
+        if (!excludeAmbientSense && _activeDeepSense is not null && _activeDeepSense.Tier >= 1 && _activeDeepSense.IsFresh(DateTimeOffset.UtcNow))
+        {
+            tags.Add($"深度感知 T{_activeDeepSense.Tier} · {_activeDeepSense.AppName}");
+        }
+        else if (!excludeAmbientSense && State.Config.PulseEnabled && State.Config.ShareActivityWithAi &&
             _pulse.LastExternalSnapshot.IsFresh(DateTimeOffset.UtcNow, 300))
         {
             tags.Add($"感知 · {_pulse.LastExternalSnapshot.AppName}");
@@ -1423,6 +1655,9 @@ public sealed class HelixAppController : IDisposable
         if (string.IsNullOrWhiteSpace(exe)) return;
 
         string title = State.Config.WindowTitleEnabled ? Win32Interop.GetWindowTitle(fg) : "";
+        _lastExternalHwnd = fg;
+        _lastExternalExePath = exe;
+        _lastExternalTitle = title;
         uint idle = Win32Interop.GetIdleMilliseconds();
         var nowUtc = DateTimeOffset.UtcNow;
 

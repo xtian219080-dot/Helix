@@ -7,9 +7,11 @@ namespace Helix.Core.Models;
 
 public sealed class HelixState
 {
-    public string Version { get; set; } = "0.16.0";
+    public string Version { get; set; } = "0.17.0";
     public HelixConfig Config { get; set; } = new();
     public List<LinkResource> Resources { get; set; } = new();
+    public List<StrandSession> Sessions { get; set; } = new();
+    public string? ActiveSessionId { get; set; }
     public List<StrandMessage> Messages { get; set; } = new();
     public List<StrandMemoryNote> MemoryNotes { get; set; } = new();
     public List<AppPairRule> PairRules { get; set; } = new();
@@ -50,9 +52,11 @@ public sealed class HelixConfig
     public bool AutoContextEnabled { get; set; } = true;
     public int ContextBudgetTokens { get; set; } = 3200;
 
-    // 感知 Perception (Pulse / Sense)
+    // 感知 Perception (Pulse / Deep Sense)
     public bool PulseEnabled { get; set; } = false;
     public bool WindowTitleEnabled { get; set; } = false;
+    public bool DeepSenseUiaEnabled { get; set; } = true; // Tier 1: on-wake UIA URL/selection/excerpt
+    public bool DeepSenseVisionEnabled { get; set; } = false; // Tier 2: opt-in on-demand single-frame window capture
     public bool FocusProtection { get; set; } = true;
     public int FocusPauseMs { get; set; } = 2500;
     public bool AiProactiveEnabled { get; set; } = false;
@@ -101,9 +105,21 @@ public sealed class InputAttachment
     public string? MimeType { get; set; }
 }
 
+public sealed class StrandSession
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
+    public string Title { get; set; } = "新对话";
+    public bool TitleCustomized { get; set; } = false;
+    public string? MatterId { get; set; }
+    public string Preview { get; set; } = "";
+    public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class StrandMessage
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
+    public string? SessionId { get; set; }
     public string Role { get; set; } = "user"; // user | assistant
     public string Content { get; set; } = "";
     public DateTimeOffset TimestampUtc { get; set; } = DateTimeOffset.UtcNow;

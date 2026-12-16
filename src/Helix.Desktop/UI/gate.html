@@ -24,27 +24,43 @@
       <!-- Idle DNA interaction overlay -->
       <div id="idleOverlay" class="idle-overlay" title="单击唤醒 Helix · 拖动移动位置"></div>
 
-      <!-- Subtle top-right icons in Chat mode -->
-      <div class="chat-corner-tools">
-        <button id="btnStateInspect" class="mini-icon-btn status-chip-btn" title="查看 Helix 实时状态、事情与上下文 Token 详情">
-          <span id="phaseDot" class="phase-dot"></span>
-          <span id="phasePillText" class="phase-pill-text">待机</span>
-        </button>
-        <button id="btnNewChat" class="mini-icon-btn" title="清空当前对话视图">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
-        <button id="btnExpandHeight" class="mini-icon-btn" title="切换紧凑 / 展开高度">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-        </button>
-        <button id="btnChatCollapse" class="mini-icon-btn" title="收起为双螺旋 (Esc)">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
+      <!-- Clean flex top header bar in Chat mode (zero bubble overlap!) -->
+      <div id="chatTopBar" class="chat-top-bar">
+        <div class="session-title-group">
+          <button id="btnSessionPicker" class="session-pill-btn" title="切换历史对话">
+            <span id="sessionTitleText" class="session-title-text">新对话</span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <input id="sessionRenameInput" class="session-rename-input" type="text" maxlength="40" placeholder="输入对话标题…" />
+          <button id="btnRenameSession" class="mini-icon-btn rename-btn" title="修改当前对话标题">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          </button>
+        </div>
+
+        <div class="chat-corner-tools">
+          <button id="btnStateInspect" class="mini-icon-btn status-chip-btn" title="查看 Helix 实时状态、事情与上下文 Token 详情">
+            <span id="phaseDot" class="phase-dot"></span>
+            <span id="phasePillText" class="phase-pill-text">待机</span>
+          </button>
+          <button id="btnNewChat" class="mini-icon-btn" title="开启新对话（旧对话自动归档）">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button id="btnExpandHeight" class="mini-icon-btn" title="切换紧凑 / 展开高度">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+          </button>
+          <button id="btnChatCollapse" class="mini-icon-btn" title="收起为双螺旋 (Esc)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
       </div>
 
-      <!-- Read-only Helix State / Context / Legend Inspector Popover (never exposes clipboard or raw memory) -->
+      <!-- Minimal Glass Session Switcher Drawer (hidden until session pill clicked) -->
+      <div id="sessionDrawer" class="session-drawer" role="region" aria-label="对话列表"></div>
+
+      <!-- Read-only Helix State / Context / Legend Inspector Popover -->
       <div id="stateInspector" class="state-inspector" role="region" aria-label="Helix 状态与上下文详情"></div>
 
-      <!-- Unified WeChat-style Adaptive Chat Stream -->
+      <!-- Unified WeChat-style Adaptive Chat Stream (strictly scoped to active session!) -->
       <div id="chatStream" class="chat-stream"></div>
 
       <!-- Inline Glass Feedback / Disambiguation / Action Verification Drawer -->
@@ -92,6 +108,9 @@
         </div>
       </div>
 
+      <!-- Sense Whisper Transparent Bar (shows what Deep Sense saw; 1-click × to exclude for this turn!) -->
+      <div id="senseWhisper" class="sense-whisper"></div>
+
       <!-- Active Quote + Attachment Chips -->
       <div id="composerExtras" class="composer-extras">
         <div id="quoteBar" class="quote-bar" style="display:none;">
@@ -103,7 +122,7 @@
 
       <!-- Unified Bottom Input Bar -->
       <div class="input-bar">
-        <div id="dnaAnchor" class="dna-anchor" title="左键查看状态 / 再次点击收起 · 拖动移动">
+        <div id="dnaAnchor" class="dna-anchor" title="单击收起 · 拖动移动">
           <div class="dna-collapse-hint">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </div>
