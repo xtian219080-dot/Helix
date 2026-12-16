@@ -172,8 +172,7 @@
   let morphT = 0;
   let hintUntil = 0;
   const openCard = () => sendToHost({action:"showPulseCard"});
-  document.getElementById("pinPulse")?.addEventListener("click", openCard);
-  idleOverlay.addEventListener("contextmenu", e => { e.preventDefault(); openCard(); });
+  idleOverlay.addEventListener("contextmenu", e => { e.preventDefault(); sendToHost({action:"openSettings",tab:"general"}); });
   let targetMorphT = 0;
   let animPanelH = 178;
   let targetPanelH = 178;
@@ -394,8 +393,52 @@
     }
   }
 
+  const bar=promptInput.parentElement;
+  let details=false;
+  function composeLayout(){
+    bar.classList.toggle("has-payload",!!(promptInput.value.trim() || attachments.length || appState.isStreaming));
+    if(!promptInput.value){promptInput.style.height="30px";return;}
+    if(promptInput.clientWidth<64)return;
+    promptInput.style.height="0px";
+    promptInput.style.height=Math.min(80,Math.max(30,promptInput.scrollHeight))+"px";
+  }
+  function toggleTools(e){
+    e.preventDefault();
+    details=!details;
+    bar.classList.toggle("tools",details);
+    renderSenseWhisper();composeLayout();updateTargetHeight();
+  }
+  dnaAnchor.title="单击收起 · 右键查看感知与设置";
+  dnaAnchor.addEventListener("contextmenu",toggleTools);
+  promptInput.addEventListener("keydown",e=>{if(e.ctrlKey && e.key===",")toggleTools(e);});
+  if(typeof ResizeObserver!=="undefined"){
+    let width=0;
+    new ResizeObserver(([entry])=>{
+      const w=entry.contentRect.width;
+      if(w===width)return;
+      width=w;
+      if(mode!=="idle" && morphT>.95){composeLayout();updateTargetHeight();}
+    }).observe(promptInput);
+  }
+  let startPin=null;
+  focusSurface.addEventListener("pointerdown",e=>{
+    if(!e.target.closest(".hx-surface-head") || e.target.closest("button"))return;
+    startPin=[e.clientX,e.clientY];focusSurface.setPointerCapture(e.pointerId);
+  });
+  focusSurface.addEventListener("pointermove",e=>{
+    if(startPin)focusSurface.classList.toggle("detaching",Math.hypot(e.clientX-startPin[0],e.clientY-startPin[1])>42);
+  });
+  focusSurface.addEventListener("lostpointercapture",()=>{startPin=null;focusSurface.classList.remove("detaching");});
+  focusSurface.addEventListener("pointerup",e=>{
+    if(startPin && focusSurface.classList.contains("detaching")){openCard();startSmoothCollapse();}
+    startPin=null;focusSurface.classList.remove("detaching");
+  });
+  focusSurface.addEventListener("dblclick",e=>{
+    if(e.target.closest(".hx-surface-head")&&!e.target.closest("button")){openCard();startSmoothCollapse();}
+  });
   function renderSenseWhisper() {
     if (!senseWhisper) return;
+    if (!details) { senseWhisper.classList.remove("visible"); return; }
     if (mode === "idle") {
       senseWhisper.classList.remove("visible", "excluded");
       return;
@@ -461,7 +504,7 @@
     ["检查复述","请逐点核对我的复述，分开列出正确、遗漏和需要修正的部分，最后给一个简短示范。不确定的地方请标明。我的复述"],
     ["继续项目","根据以下进度，找出最小可验证的下一步，列出操作和验收方法。进度"]
   ];
-  promptInput.placeholder = "我想……   / 快捷指令";
+  promptInput.placeholder = "我想……";
   function showGuides() {
     openInlineDrawer('<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
       guides.map(([label],i)=>'<button class="pill-action" data-guide="'+i+'">'+label+'</button>').join("")+
@@ -576,8 +619,7 @@
       if (plusOpen) h += plusUrlRow.classList.contains("open") ? 180 : 142;
       if (drawerOpen) h += drawerH;
       if (inspectorOpen || sessionDrawerOpen) h += 250;
-      const lines = Math.min(4, Math.max(1, Math.ceil((parseFloat(promptInput.style.height)||20)/20)));
-      h += (lines - 1) * 20;
+      h += Math.max(0,(parseFloat(promptInput.style.height)||30)-54);
       return Math.min(maxStageH, h);
     }
     const maxH = maxStageH;
@@ -645,6 +687,7 @@
     syncFocusViewMode();
     if (!focusSurface || !window.HelixBlocks) return;
     const surf = appState.activeFocusSurface;
+    focusSurface.title="双击或拖动标题可独立悬浮";
     if (!surf || !Array.isArray(surf.blocks) || surf.blocks.length === 0) {
       focusSurface.innerHTML = "";
       return;
@@ -740,7 +783,7 @@
     btnPlus.classList.remove("active");
     inlineDrawer.classList.remove("open");
     gatePanel.classList.remove("chat-visible", "ui-visible", "is-focus-mode");
-    mode = "idle";
+    mode = "idle"; details=false;bar.classList.remove("tools");
     renderHandoffReturnBar();
     renderSenseWhisper();
     targetMorphT = 0;
@@ -768,11 +811,13 @@
     }).join("");
 
     const has = Boolean(quotedText) || attachments.length > 0;
+    composeLayout();
     composerExtras.classList.toggle("has-items", has);
     if (mode !== "idle") updateTargetHeight();
   }
 
   function updateSendButtonIcon() {
+    composeLayout();
     if (appState.isStreaming) {
       btnSend.classList.add("streaming");
       btnSend.title = "停止生成";
@@ -1264,8 +1309,7 @@
     isTypingGlow = 1.0;
     if (promptInput.value==="/") showGuides();
     else if (inlineDrawer.querySelector("[data-guide]")) closeInlineDrawer();
-    promptInput.style.height = "auto";
-    promptInput.style.height = Math.min(80, promptInput.scrollHeight) + "px";
+    composeLayout();
     if (mode === "input") updateTargetHeight();
   });
 
@@ -1543,10 +1587,12 @@
         showToast(msg.text || "");
         break;
 
+      case "pulseStop":
+        hintUntil=0;idleOverlay.title="点击输入 · 右键设置";break;
       case "pulseOpening":
         hintUntil=performance.now()+15000;
         idleOverlay.title=msg.text+" · 点击打开浮卡";
-        setTimeout(()=>{if(performance.now()>=hintUntil) idleOverlay.title="点击输入 · 右键打开浮卡";},15100);
+        setTimeout(()=>{if(performance.now()>=hintUntil) idleOverlay.title="点击输入 · 右键设置";},15100);
         break;
       case "dnaHint":
         sendPulse = Math.max(sendPulse, msg.level === 1 ? 0.65 : 0.9);
@@ -1988,12 +2034,13 @@
     const rotProgress = easeInOutCubic(Math.min(1, t / 0.62));
     const idleCx = pLeft + pW / 2;
     const idleCy = pTop + pH / 2;
-    const anchorCx = pLeft + 35;
-    const anchorCy = pTop + pH - 38;
+    const bounds = t>.60 ? dnaAnchor.getBoundingClientRect() : null;
+    const anchorCx = bounds?.width ? bounds.left+bounds.width/2 : pLeft+36;
+    const anchorCy = bounds?.height ? bounds.top+bounds.height/2 : pTop+pH-38;
 
     const dnaCx = lerp(idleCx, anchorCx, rotProgress);
     const dnaCy = lerp(idleCy, anchorCy, rotProgress);
-    const dnaLen = lerp((IDLE_CAPSULE_H - 36) * sizeScale, 42, rotProgress);
+    const dnaLen = lerp((IDLE_CAPSULE_H - 36) * sizeScale, 36, rotProgress);
     const dnaAmp = lerp((14.5 + idleHover * 1.4) * sizeScale, 9.2, rotProgress);
     const dnaAngle = rotProgress * (Math.PI / 2);
 

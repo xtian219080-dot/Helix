@@ -1067,3 +1067,21 @@
   padding: 4px 8px;
 }
 
+
+/* One baseline for the input, DNA and contextual controls. */
+.input-bar {flex:0 0 auto;min-height:74px;padding:9px 16px 9px 8px;gap:8px}
+.prompt-input {height:30px;line-height:22px;padding:4px 0;overflow-y:auto;box-sizing:border-box;align-self:center}
+.prompt-input::placeholder {color:#afbdd5}
+.dna-collapse-hint {display:none}
+.dna-anchor:hover {background:#85ddff12}
+#pinPulse,#btnSettings,#btnPlus,#btnSend {display:none}
+.input-bar.has-payload #btnSend,.input-bar.tools #btnSettings,.input-bar.tools #btnPlus,
+.input-bar:has(.prompt-input:hover) #btnPlus,.input-bar.has-payload #btnPlus,
+.input-bar:has(.active) #btnPlus,.bar-actions:hover #btnPlus,
+.input-bar:focus-within #btnPlus:focus-visible {display:inline-flex}
+.input-bar:not(.has-payload):not(.tools) .bar-actions {min-width:2px}
+.gate-panel:not(.is-chat) .input-bar{border-top:0}
+.gate-panel:not(.is-chat):not(.is-idle){background:linear-gradient(118deg,#253449ee,#161f36ed 70%,#282841ed);border-color:#dbeaff30}
+#focusSurface .hx-surface-head {cursor:grab;touch-action:none}
+#focusSurface.detaching {transform:scale(.97);opacity:.73}
+.gate-panel .sense-whisper {margin:4px 16px}

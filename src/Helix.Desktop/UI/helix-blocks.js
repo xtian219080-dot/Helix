@@ -76,7 +76,7 @@
         const items = Array.isArray(b.items) ? b.items : [];
         const doneCount = items.filter((i) => i.done).length;
         const pct = items.length > 0 ? Math.round((doneCount / items.length) * 100) : 0;
-        parts.push(`<div class="hx-block">`);
+        parts.push(`<div class="hx-block" data-kind="checklist">`);
         parts.push(
           `<div class="hx-block-head">` +
           `<span class="hx-block-title">${esc(b.heading || "执行清单")}</span>` +
@@ -104,7 +104,7 @@
 
       if (kind === "resources") {
         const resList = Array.isArray(b.resources) ? b.resources : [];
-        parts.push(`<div class="hx-block">`);
+        parts.push(`<div class="hx-block" data-kind="resources">`);
         if (b.heading) {
           parts.push(`<div class="hx-block-head"><span class="hx-block-title">${esc(b.heading)}</span><span class="hx-block-meta">${resList.length} 项</span></div>`);
         }
@@ -137,7 +137,7 @@
 
       if (kind === "compare") {
         const cols = Array.isArray(b.columns) ? b.columns : [];
-        parts.push(`<div class="hx-block">`);
+        parts.push(`<div class="hx-block" data-kind="compare">`);
         if (b.heading) parts.push(`<div class="hx-block-head"><span class="hx-block-title">${esc(b.heading)}</span></div>`);
         parts.push(`<div class="hx-compare-grid">`);
         cols.forEach((c) => {
@@ -156,7 +156,7 @@
         const options = Array.isArray(b.options) ? b.options : [];
         const pickedId = choiceState[bIdx] || null;
         const picked = options.find((o) => o.id === pickedId);
-        parts.push(`<div class="hx-block">`);
+        parts.push(`<div class="hx-block" data-kind="choice">`);
         if (b.heading) parts.push(`<div class="hx-block-title">${esc(b.heading)}</div>`);
         parts.push(`<div class="hx-choice-list">`);
         options.forEach((o) => {
@@ -179,7 +179,7 @@
 
       if (kind === "keypoints") {
         const pts = Array.isArray(b.points) ? b.points : [];
-        parts.push(`<div class="hx-block">`);
+        parts.push(`<div class="hx-block" data-kind="keypoints">`);
         if (b.heading) parts.push(`<div class="hx-block-title">${esc(b.heading)}</div>`);
         parts.push(`<ul class="hx-kp-list">` + pts.map((p) => `<li class="hx-kp-item"><span class="hx-kp-dot"></span><span>${esc(p)}</span></li>`).join("") + `</ul>`);
         parts.push(`</div>`);
@@ -192,7 +192,7 @@
           ? `<div class="hx-act-row">${b.actions.map((a) => renderActionBtn(a, registerAction(a))).join("")}</div>`
           : "";
         parts.push(
-          `<div class="hx-block is-status tone-${esc(tone)}">` +
+          `<div data-kind="status" class="hx-block is-status tone-${esc(tone)}">` +
           (b.heading ? `<div class="hx-block-title">${esc(b.heading)}</div>` : "") +
           (b.body ? `<div class="hx-summary-body">${esc(b.body)}</div>` : "") +
           acts +
@@ -206,7 +206,7 @@
         ? `<div class="hx-act-row">${b.actions.map((a) => renderActionBtn(a, registerAction(a))).join("")}</div>`
         : "";
       parts.push(
-        `<div class="hx-block">` +
+        `<div class="hx-block" data-kind="summary">` +
         (b.heading ? `<div class="hx-block-title">${esc(b.heading)}</div>` : "") +
         (b.body ? `<div class="hx-summary-body">${esc(b.body)}</div>` : "") +
         acts +

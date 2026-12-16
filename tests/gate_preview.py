@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 with sync_playwright() as w:
  b=w.chromium.launch(channel='msedge')
- p=b.new_page(viewport={'width':640,'height':720})
+ p=b.new_page(viewport={'width':484,'height':620},device_scale_factor=2)
  errors=[]
  p.on('pageerror',lambda e:errors.append(str(e)))
  p.add_init_script('''window.sent=[];window.chrome.webview={postMessage:m=>sent.push(m),addEventListener:(k,f)=>window.receive=m=>f({data:m})};Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>window.clip}})''')
@@ -14,8 +14,12 @@ with sync_playwright() as w:
  p.wait_for_timeout(700)
  print(errors)
  p.set_default_timeout(6000)
- p.locator("#pinPulse").click()
- assert run('sent.some(m=>m.action==="showPulseCard")')
+ assert not p.locator("#pinPulse").count()
+ assert not p.locator("#btnSend").is_visible()
+ assert run("""(()=>{const r=x=>document.querySelector(x).getBoundingClientRect(),mid=x=>r(x).y+r(x).height/2;return Math.abs(mid('#promptInput')-mid('#dnaAnchor'))<2 && r('#promptInput').height<34})()""")
+ p.locator("#dnaAnchor").click(button="right")
+ assert p.locator("#btnSettings").is_visible()
+ p.locator("#dnaAnchor").click(button="right")
  box=p.locator('#promptInput')
  box.fill('/')
  p.locator('[data-guide="1"]').click()
@@ -46,5 +50,9 @@ with sync_playwright() as w:
  assert run('sent.at(-1).text')=='结论一\n结论二'
  box.press('Enter')
  assert run('sent.at(-1).text')=='甲'
+ for width in [320,468]:
+  assert run("""width=>{const root=document.createElement('section');root.style.cssText='position:absolute;left:0;top:0;width:'+width+'px';document.body.append(root);
+   HelixBlocks.renderSurface(root,{title:'考前复习',blocks:['summary','checklist','resources','compare','choice','keypoints','status'].map(kind=>({kind,heading:'本节重点',body:'复习与自测',items:[{id:'1',text:'复述要点'}],resources:[{title:'课程资料'}],columns:[{title:'甲',points:['左']},{title:'乙',points:['右']}],options:[{label:'自己复述'}],points:['机制']}))},{});
+   const pass=root.querySelectorAll('.hx-block').length===7 && root.scrollWidth<=width+1;root.remove();return pass}""",width)
  assert not errors,errors
  print('PASS')
