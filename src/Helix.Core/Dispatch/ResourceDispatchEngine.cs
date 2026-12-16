@@ -365,7 +365,16 @@ public static class ResourceDispatchEngine
         DateTimeOffset nowUtc)
     {
         EnrichKnownResourceProfiles(state);
-        string cleaned = CleanTakeaway(takeawayText);
+        string raw = (takeawayText ?? "").Trim();
+        string digest = Helix.Core.Actions.ActionExecutor.ComputeSha256Hex(raw);
+        if (record.Status != "dispatched")
+            return new DistillReturnResult { SummaryLine = "这次接力已经处理过了。" };
+        if (raw.ContainsIgnoreCase("来自 Helix 的上下文接力") ||
+            digest.Equals(record.OutboundDigest, StringComparison.OrdinalIgnoreCase) ||
+            (record.PromptSha256Prefix?.Length == 12 && digest.StartsWith(record.PromptSha256Prefix, StringComparison.OrdinalIgnoreCase)))
+            return new DistillReturnResult { SummaryLine = "这是发出的接力提示词，请复制对方回复或手记一句。" };
+        record.ResourceTitle = System.Text.RegularExpressions.Regex.Replace(record.ResourceTitle, @"(?i)\.exe$", "");
+        string cleaned = CleanTakeaway(raw);
         if (string.IsNullOrWhiteSpace(cleaned))
         {
             return new DistillReturnResult
@@ -389,7 +398,9 @@ public static class ResourceDispatchEngine
             matter = state.Matters.FirstOrDefault();
         }
 
-        string nextStage = ComputeNextStage(record.Stage);
+        string topic = $"{record.MatterTitle} {record.IntentSummary}";
+        bool coding = new[] { "开发", "编译", "源码", "代码", "调试", "重构", "bug", "github" }.Any(k => topic.ContainsIgnoreCase(k));
+        string nextStage = coding ? "build" : ComputeNextStage(record.Stage);
         var nextRec = PickNextResourceForStage(state, matter, nextStage, record.ResourceId, cleaned);
 
         string nextStepText = nextRec is not null
@@ -529,6 +540,7 @@ public static class ResourceDispatchEngine
     {
         var eligible = state.Resources
             .Where(r => r.OwnedOrAvailable && r.ShareWithAi && r.SupportsContextHandoff && r.Id != excludeResourceId)
+            .Where(r => nextStage != "build" || new[] { "Codex", "Antigravity", "Cursor", "VS Code", "Visual Studio" }.Any(k => r.Title.ContainsIgnoreCase(k)))
             .Select(r => (Res: r, Score: ScoreResourceForStage(r, nextStage, takeaway, matter)))
             .Where(x => x.Score >= 3.5)
             .OrderByDescending(x => x.Score)

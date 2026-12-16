@@ -501,13 +501,14 @@ public sealed class ActionExecutor
                 MatterId = matter?.Id ?? "",
                 MatterTitle = matter?.Title ?? "通用协作",
                 ResourceId = resource.Id,
-                ResourceTitle = resource.Title,
+                ResourceTitle = System.Text.RegularExpressions.Regex.Replace(resource.Title, @"(?i)\.exe$", ""),
                 ResourcePath = resource.Path,
                 Stage = stage,
                 IntentSummary = intentSummary.Length > 60 ? intentSummary[..60] + "…" : intentSummary,
                 DispatchedAtUtc = DateTimeOffset.UtcNow,
                 Status = "dispatched",
                 ClipboardVerified = clipVerified,
+                OutboundDigest = ComputeSha256Hex(handoffPrompt.Trim()),
                 PromptSha256Prefix = hashHex[..12]
             };
 

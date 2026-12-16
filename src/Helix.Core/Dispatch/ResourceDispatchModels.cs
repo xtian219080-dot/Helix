@@ -23,6 +23,7 @@ public sealed class HandoffRecord
     public string Status { get; set; } = "dispatched"; // dispatched | distilled | dismissed
     public string DistilledTakeaway { get; set; } = "";
     public bool ClipboardVerified { get; set; }
+    public string OutboundDigest { get; set; } = "";
     public string PromptSha256Prefix { get; set; } = "";
 }
 

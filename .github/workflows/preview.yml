@@ -1,0 +1,26 @@
+name: Helix preview
+on:
+  push:
+    branches: [helix-v020-preview]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build src/Helix.Desktop/Helix.Desktop.csproj -c Release
+      - run: dotnet run --project tests/Helix.Tests/Helix.Tests.csproj -c Release
+      - run: dotnet build src/Helix.Desktop/Helix.Desktop.csproj -c Release -f net48 -o dist -p:DebugType=none
+      - shell: pwsh
+        run: |
+          if (Test-Path dist/runtimes/win-x64/native/WebView2Loader.dll) { Copy-Item dist/runtimes/win-x64/native/WebView2Loader.dll dist -Force }
+          if (!(Test-Path dist/Helix.exe)) { throw "Missing Helix.exe" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Helix-v0.20-preview-win-x64
+          path: dist/
+
