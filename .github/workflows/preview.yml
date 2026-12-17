@@ -20,6 +20,11 @@ jobs:
           if (Test-Path dist/runtimes/win-x64/native/WebView2Loader.dll) { Copy-Item dist/runtimes/win-x64/native/WebView2Loader.dll dist -Force }
           if (!(Test-Path dist/Helix.exe)) { throw "Missing Helix.exe" }
           Copy-Item PREVIEW.md dist/
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:dist/Helix.Update.exe /r:System.Windows.Forms.dll tools/HelixUpdate.cs
+          if ($LASTEXITCODE) { throw "Updater build failed" }
+      - name: Test install and rollback
+        shell: powershell
+        run: ./tests/check-update.ps1
       - name: Test native card and action controls
         shell: powershell
         run: ./tests/pulse-window.ps1

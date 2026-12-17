@@ -45,7 +45,7 @@ public sealed partial class HelixAppController
             Left=Math.Max(area.Left,area.Right-380),Top=Math.Max(area.Top,area.Bottom-540),Title="Helix Pulse",FontFamily=new M.FontFamily("Microsoft YaHei UI")};
         var dock=new W.DockPanel();
         var header=new W.DockPanel { Background=M.Brushes.Transparent };
-        header.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2)FoldCard();else if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed)card?.DragMove();};
+        AttachDock(header,card);
         void Tool(string t,Action f){var b=Btn(t,f);W.DockPanel.SetDock(b,W.Dock.Right);header.Children.Add(b);}
         Tool("×",()=>{if(queued)StopBatch();else if(kind.Length>0)DismissOffer();else card?.Close();}); Tool("⇅",()=>{if(!queued)FoldCard();});
         var dna=new W.Canvas {Width=30,Height=30,Margin=new Thickness(3)};
@@ -77,17 +77,23 @@ public sealed partial class HelixAppController
         bool left=center.X>area.Left+area.Width/2;
         card.Left=Math.Max(area.Left,Math.Min(area.Right-card.Width,center.X+(left?-card.Width-28:28)));
         card.Top=Math.Max(area.Top,Math.Min(area.Bottom-h,center.Y-h/2));
+        bool fromDrag=pointerFraction.HasValue;
+        if(fromDrag && GateWindow!=null){
+            var cursor=System.Windows.Input.Mouse.GetPosition(GateWindow);
+            card.Left=Math.Max(area.Left,Math.Min(area.Right-card.Width,GateWindow.Left+cursor.X-card.Width*pointerFraction!.Value));
+            card.Top=Math.Max(area.Top,Math.Min(area.Bottom-h,GateWindow.Top+cursor.Y-26));
+        }
         card.ShowActivated=false;
         card.Show();
-        if(!State.Config.AnimationsEnabled)return;
+        if(!State.Config.AnimationsEnabled||!SystemParameters.ClientAreaAnimation)return;
         var scale=new M.ScaleTransform(1,1);
         root.RenderTransformOrigin=new System.Windows.Point(left?1:0,Math.Max(0,Math.Min(1,(center.Y-card.Top)/h)));
         root.RenderTransform=scale;
         var ease=new System.Windows.Media.Animation.CubicEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseOut};
         System.Windows.Media.Animation.DoubleAnimation Tween(double from,int ms)=>new(from,1.0,TimeSpan.FromMilliseconds(ms)){EasingFunction=ease};
-        scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,Tween(.06,420));
-        scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,Tween(.28,340));
-        root.BeginAnimation(UIElement.OpacityProperty,Tween(0,310));
+        scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,Tween(fromDrag?.95:.18,245));
+        scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,Tween(fromDrag?.95:.28,225));
+        root.BeginAnimation(UIElement.OpacityProperty,Tween(fromDrag?.7:0,170));
 
     }
     private void FoldCard()

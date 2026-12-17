@@ -68,6 +68,13 @@ with sync_playwright() as w:
  assert not run('sent.some(x=>x.op==="sent")')
  p.locator('[data-syn=sent]').evaluate('b=>b.click()')
  assert run('sent.at(-1).op')=='sent'
+ state(synapseTasks=[dict(id="s1",need="核对反馈",status="执行中",log=[],revision=2)])
+ run("""document.querySelector('[data-plus=synapse]').click()""")
+ assert p.locator(".orbit button").count()==1
+ p.locator(".orbit button").evaluate("b=>b.click()")
+ assert p.locator('[data-syn=abort]').count()==1
+ run("""receive({type:"synapseReply",id:"s1",op:"run"})""")
+ assert not run('sent.some(x=>x.op==="run")')
  for width in [320,468]:
   assert run("""width=>{const root=document.createElement('section');root.style.cssText='position:absolute;left:0;top:0;width:'+width+'px';document.body.append(root);
    HelixBlocks.renderSurface(root,{title:'考前复习',blocks:['summary','checklist','resources','compare','choice','keypoints','status'].map(kind=>({kind,heading:'本节重点',body:'复习与自测',items:[{id:'1',text:'复述要点'}],resources:[{title:'课程资料'}],columns:[{title:'甲',points:['左']},{title:'乙',points:['右']}],options:[{label:'自己复述'}],points:['机制']}))},{});

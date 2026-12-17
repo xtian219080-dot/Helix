@@ -420,19 +420,62 @@
       if(mode!=="idle" && morphT>.95){composeLayout();updateTargetHeight();}
     }).observe(promptInput);
   }
-  let startPin=null;
+  let startPin=null,stretch=0,recoil=0;
+  const threads=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  threads.classList.add("syn-threads");
+  threads.innerHTML='<path stroke="#7de8da"/><path stroke="#bfadff"/>';
+  document.body.append(threads);
+  const motionOK=()=>!prefersReducedMotion && appState.config.animationsEnabled!==false;
+  function settlePin(commit=false,e){
+    if(!startPin)return;
+    const pin=startPin;startPin=null;
+    threads.style.opacity="0";
+    const surface=pin.el;
+    const origin=surface.style.transform;
+    surface.style.transform="";surface.style.willChange="";
+    focusSurface.classList.remove("tethered");
+    if(motionOK()&&origin){
+      surface.animate(commit?[{transform:origin},{transform:origin+" scale(.96)",opacity:0}]:
+        [{transform:origin},{transform:"translate3d(0,0,0)"}],{duration:commit?130:245,easing:"cubic-bezier(.2,.85,.26,1.14)"});
+      recoil=commit?1:.45;
+    }
+    stretch=0;
+    if(commit){
+      sendToHost({action:"showPulseCard",detach:true,atPointer:true,anchor:pin.ratio});
+      startSmoothCollapse();
+    }
+  }
   focusSurface.addEventListener("pointerdown",e=>{
-    if(!e.target.closest(".hx-surface-head") || e.target.closest("button"))return;
-    startPin=[e.clientX,e.clientY];focusSurface.setPointerCapture(e.pointerId);
+    const head=e.target.closest(".hx-surface-head");
+    if(!head||e.target.closest("button")||e.button!==0||startPin)return;
+    const el=head.closest(".hx-surface"),r=el.getBoundingClientRect();
+    startPin={el,x:e.clientX,y:e.clientY,ratio:Math.max(.1,Math.min(.9,(e.clientX-r.left)/r.width)),time:performance.now(),pointer:e.pointerId};
+    focusSurface.setPointerCapture(e.pointerId);
   });
   focusSurface.addEventListener("pointermove",e=>{
-    if(startPin)focusSurface.classList.toggle("detaching",Math.hypot(e.clientX-startPin[0],e.clientY-startPin[1])>42);
+    const p=startPin;if(!p||p.pointer!==e.pointerId)return;
+    const x=e.clientX-p.x,y=e.clientY-p.y,d=Math.hypot(x,y);
+    if(d<5&&!p.moving)return;
+    p.moving=true;
+    const speed=d/Math.max(20,performance.now()-p.time);
+    p.release=d>=(speed>.85?46:72);
+    stretch=Math.min(1,d/95);
+    focusSurface.classList.add("tethered");
+    p.el.style.willChange="transform";
+    p.el.style.transform=`translate3d(${x}px,${y}px,0) rotate(${motionOK()?Math.max(-2.6,Math.min(2.6,x*.025)):0}deg)`;
+    if(!motionOK())return;
+    const a=dnaAnchor.getBoundingClientRect(),r=p.el.getBoundingClientRect();
+    const ax=a.left+a.width/2,ay=a.top+a.height/2,bx=r.left+24,by=r.bottom-3;
+    threads.style.opacity=p.release?".42":".83";
+    [...threads.children].forEach((line,i)=>{
+      const k=i?1:-1;
+      line.setAttribute("stroke-width",2.4-stretch*1.25);
+      line.setAttribute("d",`M${ax+6*k} ${ay} C${ax+32*k} ${ay-46} ${bx-28*k} ${by+55} ${bx+9*k} ${by}`);
+    });
   });
-  focusSurface.addEventListener("lostpointercapture",()=>{startPin=null;focusSurface.classList.remove("detaching");});
-  focusSurface.addEventListener("pointerup",e=>{
-    if(startPin && focusSurface.classList.contains("detaching")){openCard();startSmoothCollapse();}
-    startPin=null;focusSurface.classList.remove("detaching");
-  });
+  focusSurface.addEventListener("lostpointercapture",()=>settlePin());
+  focusSurface.addEventListener("pointercancel",()=>settlePin());
+  focusSurface.addEventListener("pointerup",e=>{if(startPin?.pointer===e.pointerId)settlePin(!!startPin.release,e);});
   focusSurface.addEventListener("dblclick",e=>{
     if(e.target.closest(".hx-surface-head")&&!e.target.closest("button")){openCard();startSmoothCollapse();}
   });
@@ -1010,9 +1053,11 @@
       <p>${synEsc(x.browserExe||'未选择浏览器')}</p>${setupBtn("browser","选择浏览器")}
       <p>软演化 · 专注减少主动提示，节省将 Sense 每日模型调用限制为 5 次并缩短输出。</p>
       <div>${["均衡","专注","节省"].map(k=>setupBtn(k,k)).join("")}${x.policies?.length>1?setupBtn("undo","回退策略"):''}</div>
+      <div><button data-update="check" class="pill-action">检查正式版</button><small id="releaseState" aria-live="polite"></small></div>
       <small>${(x.policies||[]).slice(-5).map(synEsc).join(" → ")}</small></details>`;
   }
   inlineDrawer.addEventListener("click",e=>{
+    if(e.target.closest("[data-update]"))return sendToHost({action:"checkRelease"});
     const b=e.target.closest("[data-setup]");if(!b)return;
     const op=b.dataset.setup;
     sendToHost({action:"relaySetup",op:b.dataset.web?"web":op,site:op});
@@ -1632,6 +1677,7 @@
   function onHostMessage(msg) {
     if (!msg || !msg.type) return;
     switch (msg.type) {
+      case "updateNote": {const label=document.getElementById("releaseState");if(label)label.textContent=msg.text;else showToast(msg.text);break;}
       case "relayConfigured": if(document.getElementById('relayOptions')){const value=document.getElementById("synText")?.value;showSynapse();document.getElementById("relayOptions").open=true;document.getElementById("synText").value=value||"";updateTargetHeight();}break;
       case "synapseReply": synReply(msg); break;
       case "state": {
@@ -1733,6 +1779,7 @@
         showToast(msg.text || "");
         break;
 
+      case "dockMotion": stretch=msg.near?1:0;if(msg.absorbed)recoil=1;break;
       case "pulseStop":
         hintUntil=0;idleOverlay.title="点击输入 · 右键设置";break;
       case "pulseOpening":
@@ -2038,6 +2085,7 @@
     // Rotation driven by authoritative visual state (0 in offline/unknown, calm in idle, never fake!)
     phase += (visAnim.speed * (mode==="idle"?(appState.policies?.at(-1)==="专注"?0:1.15):2.1)+isTypingGlow*2.2)*dt*speedMult;
     visAnim.pulseClock += dt * (animEnabled ? 1.0 : 0.0);
+    recoil *= Math.pow(.0003,dt);
     isTypingGlow *= Math.pow(0.06, dt);
     sendPulse *= Math.pow(0.08, dt);
 
@@ -2060,6 +2108,10 @@
     ctx.lineJoin = "round";
 
     const samples = 96;
+    if(motionOK()){
+      amp*=1+stretch*.42+.26*recoil*Math.cos(14*recoil);
+      spanLen*=1+.11*stretch+.09*isTypingGlow;
+    }
     const turns = Math.PI * 3.0;
     const ptsA = [];
     const ptsB = [];

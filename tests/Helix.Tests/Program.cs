@@ -30,6 +30,15 @@ int failed = 0;
     Assert(restored!.SynapseTasks.Single().Log.Count==8,"Synapse history round trip");
 }
 
+{
+    var job=new SynapseTask { Need="只拟方案" };
+    Assert(job.Change("plan","测试","Agent")&&job.Change("hold","","")&&!job.Change("begin","",""),"Paused tasks cannot dispatch");
+    Assert(job.Change("resume","","")&&job.Change("draft","已填入","")&&job.Status=="待接力","Filling is not execution");
+    Assert(job.Change("begin","CLI","")&&!job.Change("begin","","")&&!job.Change("pass","",""),"Start once and wait for external output");
+    Assert(job.Change("interrupted","timeout","")&&!job.Change("begin","",""),"Interrupted work needs reconciliation");
+    Assert(job.Change("reset","","")&&job.Change("begin","","")&&job.Change("received","成果","")&&job.Status=="待验收","Result awaits user review");
+    Assert(job.Change("retry","改动限制","")&&job.Packet.Contains("改动限制"),"Preserve feedback in the next packet");
+}
 void Assert(bool condition, string name)
 {
     if (condition)

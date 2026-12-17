@@ -1114,3 +1114,8 @@
 .orbit button:nth-child(odd) i{background:#b29cf1}
 .orbit small{flex:none}
 .orbit span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.syn-threads{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;fill:none;z-index:20;opacity:0;transition:opacity 100ms}
+.hx-surface-head{touch-action:none;user-select:none;cursor:grab}
+#focusSurface.tethered{overflow:visible;z-index:12}
+.tethered .hx-surface{background:linear-gradient(155deg,#20374bf5,#1d213df7);box-shadow:inset 0 1px #75ebd5,inset 0 -1px #ae9eff,0 16px 36px #060c1b44;border-radius:16px;cursor:grabbing}
+@media(prefers-reduced-motion:reduce){.syn-threads{display:none}.syn-card,.inline-drawer,.hx-block{animation:none!important;transition:none!important}}

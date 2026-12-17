@@ -468,6 +468,7 @@ public sealed partial class HelixAppController : IDisposable
 
         switch (action)
         {
+            case "checkRelease": if(sourceSurface=="gate")await CheckUpdate();break;
             case "relaySetup": if(sourceSurface=="gate") SetupRelay(root);break;
             case "synapse": if(sourceSurface=="gate")await SynapseAsync(root); break;
             case "completeList": CompleteList(root.GetProperty("id").GetString()??"");break;
@@ -491,6 +492,7 @@ public sealed partial class HelixAppController : IDisposable
                     }
                     StartupTracer.Mark("first_paint_committed", "gate");
                     GateWindow?.RevealAfterFirstPaint("deterministic_first_paint");
+                    ReportReady();
                 }
                 break;
             }
@@ -808,7 +810,8 @@ public sealed partial class HelixAppController : IDisposable
                 if(root.TryGetProperty("detach",out var detached) && detached.GetBoolean() && !queued && pendingBatch==null){
                     kind="";hint="";steps.Clear();offerId++;
                 }
-                ShowPulseCard();RefreshPulseCard();break;
+                if(root.TryGetProperty("anchor",out var anchor)&&anchor.TryGetDouble(out var ratio))pointerFraction=Math.Max(.1,Math.Min(.9,ratio));
+                try{ShowPulseCard();RefreshPulseCard();}finally{pointerFraction=null;}break;
             case "distillHandoff":
                 await HandleDistillHandoffAsync(root);
                 break;
