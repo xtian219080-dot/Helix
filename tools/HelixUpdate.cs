@@ -21,7 +21,9 @@ class HelixUpdate {
         bool moved=false,swapped=false;
         Process child=null;
         try{
-            using(var old=Process.GetProcessById(int.Parse(args[0]))){
+            Process parent=null;
+            try{parent=Process.GetProcessById(int.Parse(args[0]));}catch(ArgumentException){}
+            if(parent!=null)using(var old=parent){
                 if(!old.WaitForExit(45000))return 3;
             }
             Thread.Sleep(600);

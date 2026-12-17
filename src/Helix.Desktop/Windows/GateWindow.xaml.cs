@@ -269,10 +269,13 @@ public partial class GateWindow : Window
                 App.GetUiDirectory(),
                 CoreWebView2HostResourceAccessKind.Allow);
 
+            bool IsGate(string url)=>Uri.TryCreate(url,UriKind.Absolute,out var uri) && uri.Scheme=="https" && uri.Host=="helix.local" && uri.IsDefaultPort && uri.AbsolutePath=="/gate.html";
+            WebView.CoreWebView2.NavigationStarting+=(_,e)=>{if(!IsGate(e.Uri))e.Cancel=true;};
             WebView.CoreWebView2.WebMessageReceived += async (_, args) =>
             {
                 try
                 {
+                    if(!IsGate(args.Source))return;
                     await _controller.HandleWebMessageAsync(args.WebMessageAsJson, "gate");
                 }
                 catch { }

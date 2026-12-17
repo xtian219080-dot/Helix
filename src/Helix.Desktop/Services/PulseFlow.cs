@@ -44,7 +44,7 @@ public sealed partial class HelixAppController
         GateWindow?.PostToWeb(new{type="pulseOpening",text});
         await Task.Delay(1300);
         if(stopped || id!=offerId)return;
-        if(expand && count<2 && !fullscreen && !queued && !_isGateExpanded && !_isStreaming && card==null &&
+        if(State.Policies.Last()!="专注" && expand && count<2 && !fullscreen && !queued && !_isGateExpanded && !_isStreaming && card==null &&
            State.Config.PulseEnabled && (category!="分屏" || SamePair()) &&
            (!cfg.FocusProtection || Win32Interop.GetIdleMilliseconds()>=1000))ShowPulseCard();
         await Task.Delay(13700);

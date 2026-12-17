@@ -57,6 +57,12 @@ class PulseHarness {
    int count=state.SynapseTasks.Count;
    for(int n=0;n<2;n++) ((System.Threading.Tasks.Task)submit.Invoke(app,new object[]{add,"gate"})).GetAwaiter().GetResult();
    Require(state.SynapseTasks.Count==count+1 && fake.UsageCount==0,"Synapse deduplication and isolation");
+   string packet="line 1\n\u4e2d\u6587 \\"+"\\\"quoted\\\" & | test";
+   var run=controller.GetMethod("RunAgy",BindingFlags.NonPublic|BindingFlags.Static);
+   string agent=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"TestAgent.exe");
+   var work=(System.Threading.Tasks.Task<string>)run.Invoke(null,new object[]{agent,packet,System.Threading.CancellationToken.None});
+   Require(work.Wait(10000)&&work.Result==packet,"CLI packet integrity");
+   Console.WriteLine("Mock CLI round trip PASS");
    Console.WriteLine("Pulse WPF smoke PASS");return 0;
   } catch(Exception ex){Console.WriteLine(ex);return 1;}
   finally {if(app!=null)((IDisposable)app).Dispose();}

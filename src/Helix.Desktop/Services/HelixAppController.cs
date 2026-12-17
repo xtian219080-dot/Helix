@@ -2206,7 +2206,7 @@ public sealed partial class HelixAppController : IDisposable
             }
         }
         catch { }
-        if(!stopped && !_isGateExpanded && !_isStreaming && !fullscreen && card==null && State.Config.PulseEnabled && State.Config.AiProactiveEnabled && State.Config.ShareActivityWithAi)ShowDecision(candidate);
+        if(State.Policies.Last()!="专注" && !stopped && !_isGateExpanded && !_isStreaming && !fullscreen && card==null && State.Config.PulseEnabled && State.Config.AiProactiveEnabled && State.Config.ShareActivityWithAi)ShowDecision(candidate);
     }
 
     private static string MaskKey(string key)

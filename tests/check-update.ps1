@@ -12,8 +12,8 @@ class Fake {
    }
  }
 }
-'@ | Set-Content "$root/fake.cs" -Encoding Ascii
-& "$fx\csc.exe" /nologo /target:winexe "/out:$root/Helix.exe" "$root/fake.cs"
+'@ | Set-Content "$root\fake.cs" -Encoding Ascii
+& "$fx\csc.exe" /nologo /target:winexe "/out:$root\Helix.exe" "$root\fake.cs"
 if($LASTEXITCODE){throw "fake build"}
 foreach($mode in 'pass','rollback'){
  $token=[guid]::NewGuid().ToString('N')
