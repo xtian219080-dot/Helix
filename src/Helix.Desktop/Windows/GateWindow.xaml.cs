@@ -186,7 +186,7 @@ public partial class GateWindow : Window
 
         _tray = new NotifyIcon
         {
-            Text = "Helix v0.16",
+            Text = "Helix v" + _controller.State.Version,
             Icon = icon ?? SystemIcons.Application,
             Visible = true
         };
