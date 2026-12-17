@@ -145,7 +145,7 @@ public sealed partial class HelixAppController
                 var line=new W.DockPanel();
                 line.Children.Add(Label(item.Done?"✓":"○",item.Done?"#83F5DB":"#BAACFC",15));
                 line.Children.Add(Label(item.Text,item.Done?"#94AEBC":"#E5E8FF"));
-                check.Content=line;check.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                check.Content=line;check.HorizontalContentAlignment=System.Windows.HorizontalAlignment.Stretch;
                 System.Windows.Automation.AutomationProperties.SetName(check,(item.Done?"已完成 ":"待完成 ")+item.Text);
                 Add(check);
             }

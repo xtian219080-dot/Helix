@@ -53,6 +53,10 @@ class PulseHarness {
    Require((bool)Get("paused") && (bool)Get("queued") && ((List<string>)Get("steps")).Count==0,"Pause failed");
    Call("PauseBatch");Call("StopBatch");
    Require(!(bool)Get("queued") && !(bool)Get("paused"),"Stop failed");
+   string add = "{\"action\":\"synapse\",\"op\":\"add\",\"text\":\"No launch\"}";
+   int count=state.SynapseTasks.Count;
+   for(int n=0;n<2;n++) ((System.Threading.Tasks.Task)submit.Invoke(app,new object[]{add,"gate"})).GetAwaiter().GetResult();
+   Require(state.SynapseTasks.Count==count+1 && fake.UsageCount==0,"Synapse deduplication and isolation");
    Console.WriteLine("Pulse WPF smoke PASS");return 0;
   } catch(Exception ex){Console.WriteLine(ex);return 1;}
   finally {if(app!=null)((IDisposable)app).Dispose();}

@@ -549,3 +549,21 @@
  .hx-surface .hx-block {animation:hxBloom .32s cubic-bezier(.16,.8,.32,1) both}
  @keyframes hxBloom{from{opacity:0;transform:translateY(6px);clip-path:inset(0 44% 0 44% round 22px)}to{opacity:1;transform:none;clip-path:inset(-8px round 18px)}}
 }
+
+/* Two interwoven strands align the seven card headings. */
+.hx-surface .hx-block {
+  min-width:0;overflow-wrap:anywhere;gap:10px;padding:14px 16px;
+  border-radius:17px;border:1px solid #94b7e225;
+  background:linear-gradient(120deg,#223d4c88,#252c4980 80%),#111c2b99;
+}
+.hx-block-head {justify-content:flex-start}
+.hx-block-meta {margin-left:auto}
+.hx-block-title,.syn-card b {display:flex;align-items:center;gap:9px;font-size:13px;font-weight:550;line-height:1.55}
+.hx-block-title:before,.syn-card b:before {
+  content:"";display:block;width:14px;height:21px;flex:none;
+  background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 24' fill='none' stroke-width='2.1' stroke-linecap='round'%3E%3Cpath stroke='%237aead7' d='M3 2C3 9 13 13 13 22'/%3E%3Cpath stroke='%23bdaaff' d='M13 2C13 9 3 13 3 22'/%3E%3Cpath stroke='%237aead7' d='M5 7L11 16'/%3E%3Cpath stroke='%23bdaaff' d='M4 19L12 19M4 5L12 5' opacity='.55'/%3E%3C/svg%3E");
+}
+.hx-check-item{padding-block:7px;align-items:flex-start}
+.hx-check-box{border-radius:50%;margin-top:2px}
+.hx-check-text,.hx-summary-body{line-height:1.72}
+.hx-surface.is-inline .hx-block{padding:11px 12px;gap:7px}

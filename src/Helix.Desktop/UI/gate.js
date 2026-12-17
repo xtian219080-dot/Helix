@@ -628,7 +628,7 @@
       let fh = 480;
       if (whisperOpen) fh += 26;
       if (returnBarOpen) fh += handoffManualInputOpen ? 72 : 38;
-      if (plusOpen) fh += 120;
+      if (plusOpen) fh += plusPopover.scrollHeight+14;
       if (drawerOpen) fh += Math.min(180, drawerH);
       return Math.max(410, Math.min(maxH, fh));
     }
@@ -638,7 +638,7 @@
     if (whisperOpen) h += 26;
     if (returnBarOpen) h += handoffManualInputOpen ? 72 : 38;
     if (attachments.length > 0 || quotedText) h += 36;
-    if (plusOpen) h += 136;
+    if (plusOpen) h += plusPopover.scrollHeight+14;
     if (drawerOpen) h += Math.min(240, drawerH);
     return Math.max(350, Math.min(maxH, h));
   }
@@ -1009,7 +1009,8 @@
     let html=`<div class="inline-drawer-head"><b>Synapse　·　${t?synEsc(t.status):'演化记录'}</b><button class="msg-act-btn" data-close-drawer>关闭</button></div>`;
     if(!t){
       html+=`<textarea id="synText" maxlength="2000" placeholder="哪里不顺手？也可以先记一个想法" aria-label="需求">${synEsc(excerpt)}</textarea>
-      <div>${synButton('add','保存需求',true)} <small>仅保存在此设备</small></div>`;
+      <div>${synButton('add','保存需求',true)} <small>仅保存在此设备</small></div>
+      ${!excerpt&&appState.messages?.some(m=>m.role==='user')?'<div>'+synButton('recent','摘录最近 5 条发言')+' <small>可编辑后保存</small></div>':''}`;
       html+=tasks.map((x,i)=>`<button class="syn-row" data-syn="view" data-index="${i}"><small>${synEsc(x.status)}</small><span>${synEsc(x.need)}</span></button>`).join("");
       if(appState.finishedLists?.length)html+='<details><summary>已完成的清单</summary>'+appState.finishedLists.map(s=>'<p>'+synEsc(s.title)+'<br>'+s.blocks.flatMap(b=>b.items||[]).map(i=>(i.done?'✓ ':'○ ')+synEsc(i.text)).join('<br>')+'</p>').join("")+'</details>';
     }else{
@@ -1039,6 +1040,13 @@
     const text=document.getElementById("synText")?.value.trim()||"";
     const plan=document.getElementById("synPlan")?.value.trim()||"";
     const agent=(appState.resources||[]).filter(r=>r.ownedOrAvailable&&r.supportsContextHandoff)[document.getElementById("synAgent")?.value]?.title||"";
+    if(op==="recent"){
+      if(text)return showToast("请先保存或清空正在编辑的需求");
+      const recent=appState.messages.filter(m=>m.role==="user").slice(-5).map(m=>m.content).join("\n\n");
+      showSynapse("",recent.slice(-2000));
+      if(recent.length>2000)showToast("已保留最后 2000 字，请核对原文");
+      return;
+    }
     if(op==="view")return showSynapse(appState.synapseTasks[b.dataset.index].id);
     if(op==="back")return showSynapse();
     if(op==="edit")return showSynapse(t.id);
