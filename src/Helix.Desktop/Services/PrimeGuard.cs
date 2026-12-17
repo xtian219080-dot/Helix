@@ -59,8 +59,13 @@ public sealed partial class HelixAppController
             foreach(var hit in options.Take(5)){
                 string label=LinkCatalogService.IsWebsite(hit.Path)?DisplayTarget(hit.Path):
                     System.IO.Path.GetFileName(hit.Path);
+                var title=hit.Title;
+                if(string.Equals(title,label,StringComparison.OrdinalIgnoreCase) || string.Equals(title,System.IO.Path.GetFileNameWithoutExtension(label),StringComparison.OrdinalIgnoreCase)){
+                    var ext=System.IO.Path.GetExtension(label).ToLowerInvariant();
+                    if(ext==".exe" || ext==".lnk"){title=System.IO.Path.GetFileNameWithoutExtension(label);label=ext==".exe"?"应用程序":"快捷方式";}
+                }
                 choose.Actions.Add(new BlockAction{Type=handoff?"handoff_resource":"open_resource",
-                    Label=hit.Title+" · "+label,Target=hit.Id,Payload=query});
+                    Label=title+" · "+label,Target=hit.Id,Payload=query});
             }
             choose.Actions.Add(new BlockAction{Type="manage_resources",Label="管理资源"});
             return choose;

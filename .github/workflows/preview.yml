@@ -33,10 +33,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: cards-preview
-          path: cards.png
+          path: |
+            cards.png
+            qq.png
       - uses: actions/upload-artifact@v4
         with:
-          name: Helix-v0.30-beta-win-x64
+          name: Helix-v0.30-beta2-win-x64
           path: dist/
 
       - run: git archive --format=zip --output=Helix-source.zip HEAD

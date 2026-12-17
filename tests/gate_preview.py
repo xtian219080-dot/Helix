@@ -35,6 +35,15 @@ with sync_playwright() as w:
  box.fill('我不要打开antigravity')
  p.locator('#btnChat').click()
  assert box.input_value()=='我不要打开antigravity' and p.locator('#btnChat').get_attribute('aria-expanded')=='true'
+ actions=[dict(label=s,type="open_resource",target=str(i)) for i,s in enumerate(["QQ.exe · QQ.exe","QQ · QQ.lnk","管理资源"])]
+ body="有多个匹配项。选择后会先确认，不会直接启动。"
+ state(messages=[dict(id="qq",role="assistant",content=body,surface=dict(category="action_receipt",blocks=[dict(kind="status",heading="请选择要使用的资源",body=body,actions=actions)]))])
+ p.wait_for_timeout(420)
+ dimensions=run("""()=>[...document.querySelectorAll('[data-msg-id=qq] .bubble,[data-msg-id=qq] .hx-act-row button')].map(e=>[e.clientWidth,e.scrollWidth,e.clientHeight])""")
+ print('QQ inline',dimensions)
+ p.locator('[data-msg-id=qq] .bubble').screenshot(path='qq.png')
+ assert len(dimensions)==4 and dimensions[0][0]>260 and all(a>=b and h<52 for a,b,h in dimensions[1:]),dimensions
+ state(messages=[])
  p.locator('#btnChat').click()
  assert box.input_value()=='我不要打开antigravity' and not run('sent.some(m=>m.action==="submitInput")')
  box.fill('/')

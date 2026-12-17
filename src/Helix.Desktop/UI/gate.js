@@ -999,7 +999,7 @@
       const isUser = m.role === "user";
       const isLastAssistant = !isUser && idx === msgs.length - 1;
       let row = chatStream.querySelector(`[data-msg-id="${CSS.escape(m.id)}"]`);
-      const surfaceSig = m.surface ? JSON.stringify(m.surface).length : 0;
+      const surfaceSig = m.surface ? JSON.stringify(m.surface) : 0;
       const nextSignature = `${m.content || ""}|${m.interrupted ? 1 : 0}|${isLastAssistant && appState.isStreaming ? 1 : 0}|${isLastAssistant ? 1 : 0}|${surfaceSig}`;
 
       if (!row) {
