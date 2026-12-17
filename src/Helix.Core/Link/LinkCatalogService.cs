@@ -302,7 +302,7 @@ public static class LinkCatalogService
             .ToList();
     }
 
-    private static bool MatchesExactOrAlias(LinkResource r, string q)
+    public static bool MatchesExactOrAlias(LinkResource r, string q)
     {
         string baseName = GetBaseName(r.Path);
         string cleanName = CleanDisplayName(r.Path);

@@ -342,6 +342,12 @@ public sealed class NexusChatClient : IDisposable
         w.WritePropertyName("tools");
         w.WriteStartArray();
 
+        WriteToolDef(w,"configure_relay",
+            "仅当用户明确要设置首选 Agent、选择浏览器或更改接力偏好时建议打开偏好。不能启动程序、修改设置或声称已经修改。",
+            [("preference","string","agent 或 browser")],["preference"]);
+        WriteToolDef(w,"prepare_local_agent",
+            "仅当用户明确要求把工作交给本地或首选 Agent 时生成待审阅任务包，禁止自行执行。保留约束及否定。",
+            [("prompt","string","整理给本地 Agent 的指令，最多 1800 字")],["prompt"]);
         // 1. open_resource
         WriteToolDef(w, "open_resource",
             "仅在明确要求打开时提出待确认的资源建议，不直接执行。拒绝、提问或假设时禁止调用。支持已登记的软件、本地文档或网页资源（如 Gemini、NotebookLM、PubMed、本地 PDF 教材等）。",

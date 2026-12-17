@@ -1075,8 +1075,7 @@
 .dna-collapse-hint {display:none}
 .dna-anchor:hover {background:#85ddff12}
 #pinPulse,#btnSettings,#btnPlus,#btnSend {display:none}
-.input-bar.has-payload #btnSend,.input-bar.tools #btnSettings,.input-bar.tools #btnPlus,
-.input-bar:not(:has(.bar-actions:empty)) #btnPlus {display:inline-flex}
+.input-bar.has-payload #btnSend,.input-bar.tools #btnSettings,.input-bar #btnPlus {display:inline-flex}
 #btnPlus,#btnNewChat{cursor:pointer;transition:color .14s,background-color .14s}
 #btnPlus svg,#btnNewChat svg{pointer-events:none}
 .input-bar{flex-shrink:0}

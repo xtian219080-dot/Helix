@@ -83,6 +83,7 @@ public sealed partial class HelixAppController
             card.Left=Math.Max(area.Left,Math.Min(area.Right-card.Width,GateWindow.Left+cursor.X-card.Width*pointerFraction!.Value));
             card.Top=Math.Max(area.Top,Math.Min(area.Bottom-h,GateWindow.Top+cursor.Y-26));
         }
+        if(fromDrag)card.Owner=GateWindow;
         card.ShowActivated=false;
         card.Show();
         if(!State.Config.AnimationsEnabled||!SystemParameters.ClientAreaAnimation)return;

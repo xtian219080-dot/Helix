@@ -1,4 +1,5 @@
 using Helix.Core.Blocks;
+using Helix.Core.Link;
 using Helix.Core.Models;
 using System.Windows;
 using System.Windows.Threading;
@@ -38,22 +39,37 @@ public sealed partial class HelixAppController
         }catch{feedback=null;}
     }
     private AdaptiveBlock Propose(string target,bool handoff,string query,string session,bool exclude){
-        var matches=State.Resources.Where(r=>!string.IsNullOrWhiteSpace(target)&&
-            (string.Equals(target,r.Id,StringComparison.OrdinalIgnoreCase)||string.Equals(target,r.Path,StringComparison.OrdinalIgnoreCase)
-            ||string.Equals(target,r.Title,StringComparison.OrdinalIgnoreCase)||string.Equals(target,DisplayTarget(r.Path),StringComparison.OrdinalIgnoreCase)
-            ||string.Equals(target,System.IO.Path.GetFileNameWithoutExtension(r.Title),StringComparison.OrdinalIgnoreCase)
-            ||r.Aliases.Any(a=>string.Equals(target,a,StringComparison.OrdinalIgnoreCase)))).ToList();
+        target=target.Trim();
+        var matches=State.Resources.Where(r=>target.Length>0 &&
+            (target.Equals(r.Id,StringComparison.OrdinalIgnoreCase) || target.Equals(r.Path,StringComparison.Ordinal)
+             || LinkCatalogService.MatchesExactOrAlias(r,target)
+             || target.Equals(LinkCatalogService.CleanDisplayName(r.Title),StringComparison.OrdinalIgnoreCase))).ToList();
         var options=matches.Where(r=>r.OwnedOrAvailable && r.ShareWithAi && (!handoff||r.SupportsContextHandoff)
-            && !string.IsNullOrWhiteSpace(r.Path)).GroupBy(r=>r.Path,StringComparer.Ordinal).Select(g=>g.First()).Take(2).ToList();
-        if(options.Count!=1)
+            && !string.IsNullOrWhiteSpace(r.Path))
+            .GroupBy(r=>LinkCatalogService.IsWebsite(r.Path)?r.Path:r.Path.Trim().ToUpperInvariant())
+            .Select(g=>g.First()).ToList();
+        if(options.Count==0)
             return new AdaptiveBlock{Kind="status",Heading="尚未执行",Tone="warning",
-                Body=options.Count>1?"有多个匹配的资源，请指定一个。":matches.Count==0?"资源库没有匹配项，可添加资源或换一个工具。":"请检查资源路径、可用状态、AI 共享和接力权限。",
+                Body=matches.Count==0?"没有找到对应资源。请在资源库扫描软件或添加程序。":
+                     handoff&&matches.Any(x=>x.OwnedOrAvailable&&x.ShareWithAi&&!x.SupportsContextHandoff)?"该资源尚未开启接力，请在资源库启用。":"该资源不可用。请检查路径、可用状态和 AI 共享权限。",
                 Actions=[new BlockAction{Type="manage_resources",Label="资源与 Agent"}]};
+        if(options.Count>1){
+            var choose=new AdaptiveBlock{Kind="status",Heading="请选择要使用的资源",Tone="info",
+                Body="有多个匹配项。选择后会先确认，不会直接启动。"};
+            foreach(var hit in options.Take(5)){
+                string label=LinkCatalogService.IsWebsite(hit.Path)?DisplayTarget(hit.Path):
+                    System.IO.Path.GetFileName(hit.Path);
+                choose.Actions.Add(new BlockAction{Type=handoff?"handoff_resource":"open_resource",
+                    Label=hit.Title+" · "+label,Target=hit.Id,Payload=query});
+            }
+            choose.Actions.Add(new BlockAction{Type="manage_resources",Label="管理资源"});
+            return choose;
+        }
         var r=options[0];
         var key=Guid.NewGuid().ToString("N");
         proposals[key]=new Proposal{Id=r.Id,Path=r.Path,Session=session,Query=query,Handoff=handoff,Exclude=exclude,Until=DateTime.UtcNow.AddMinutes(3)};
         return new AdaptiveBlock{Kind="status",Heading="待确认 · "+r.Title,
-            Body=(handoff?"将复制接力内容并请求打开 ":"将请求打开 ")+DisplayTarget(r.Path)+"。尚未执行。"+(handoff?"\n"+query:""),
+            Body=(handoff?"将复制接力内容并请求打开 ":"将请求打开 ")+(LinkCatalogService.IsWebsite(r.Path)?DisplayTarget(r.Path):r.Path)+"。尚未执行。"+(handoff?"\n"+query:""),
             Actions=[new BlockAction{Type="confirm_prime",Label=handoff?"确认接力":"确认打开",Target=key,Style="primary"},
             new BlockAction{Type="decline_prime",Label="拒绝",Target=key}]};
     }

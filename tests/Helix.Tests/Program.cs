@@ -777,8 +777,9 @@ Console.WriteLine("\n[13] v0.19 Controlled LLM Hands, 7-Block Engine, Forgotten 
     Assert(reqJson.Contains("\"open_resource\"") &&
            reqJson.Contains("\"handoff_to_resource\"") &&
            reqJson.Contains("\"search_local_resources\"") &&
+           reqJson.Contains("\"configure_relay\"") && reqJson.Contains("\"prepare_local_agent\"") &&
            reqJson.Contains("\"show_focus_surface\""),
-        "BuildChatRequestJson emits all 4 whitelisted controlled tools (zero arbitrary shell tool)");
+        "BuildChatRequestJson emits all 6 whitelisted controlled tools (zero arbitrary shell tool)");
 
     var sseMap = new Dictionary<int, (string Id, string Name, StringBuilder Args)>();
     NexusChatClient.AccumulateSseToolCalls("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"open_resource\",\"arguments\":\"{\\\"tar\"}}]}}]}", sseMap);

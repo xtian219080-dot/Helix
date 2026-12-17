@@ -434,7 +434,9 @@
     const origin=surface.style.transform;
     surface.style.transform="";surface.style.willChange="";
     focusSurface.classList.remove("tethered");
-    if(motionOK()&&origin){
+    surface.style.opacity="";
+    if(!commit&&pin.moving)sendToHost({action:"cancelTear"});
+    if(!pin.native&&motionOK()&&origin){
       surface.animate(commit?[{transform:origin},{transform:origin+" scale(.96)",opacity:0}]:
         [{transform:origin},{transform:"translate3d(0,0,0)"}],{duration:commit?130:245,easing:"cubic-bezier(.2,.85,.26,1.14)"});
       recoil=commit?1:.45;
@@ -456,6 +458,7 @@
     const p=startPin;if(!p||p.pointer!==e.pointerId)return;
     const x=e.clientX-p.x,y=e.clientY-p.y,d=Math.hypot(x,y);
     if(d<5&&!p.moving)return;
+    if(!p.moving)sendToHost({action:"startTear",anchor:p.ratio});
     p.moving=true;
     const speed=d/Math.max(20,performance.now()-p.time);
     p.release=d>=(speed>.85?46:72);
@@ -696,6 +699,10 @@
 
   function handleBlockAction(act) {
     if (!act || !act.type) return;
+    if(act.type==="quick_relay"){
+      openInlineDrawer('<section class="syn-card">正在准备预览…</section>');
+      sendToHost({action:"synapse",op:"quick",text:act.payload});return;
+    }
     sendToHost({
       action: "executeBlockAction",
       type: act.type,
@@ -829,7 +836,10 @@
     requestAnimationFrame(() => promptInput.focus());
   }
 
+  window.addEventListener("blur",()=>settlePin(false));
+  window.addEventListener("keydown",e=>{if(e.key==="Escape"&&startPin)settlePin(false);});
   function startSmoothCollapse() {
+    settlePin(false);
     if (mode === "idle" && !stageActive) return;
     collapsing = true;
     plusOpen = false;
@@ -913,7 +923,9 @@
       ? `<div class="bubble-quote">${HelixMarkdown.escapeHtml(m.quotedText.slice(0, 90))}</div>`
       : "";
 
-    const bodyHtml = isUser
+    const receipt=m.surface?.blocks?.map(b=>b.body||"").filter(Boolean).join("\n");
+    const redundant=!isUser&&receipt&&receipt.trim()===(m.content||"").trim();
+    const bodyHtml = redundant?"":isUser
       ? `<div class="md-body">${HelixMarkdown.escapeHtml(m.content).replace(/\n/g, "<br>")}</div>`
       : `<div class="md-body">${HelixMarkdown.render(m.content || (streamingHere ? "" : "…"))}${streamingHere ? '<span class="stream-cursor"></span>' : ""}</div>`;
 
@@ -1467,6 +1479,7 @@
     if (mode !== "idle") startSmoothCollapse();
   });
 
+  document.getElementById("btnNewChat").addEventListener("mousedown",e=>e.preventDefault());
   btnPlus.addEventListener("mousedown",e=>e.preventDefault());
   btnPlus.addEventListener("click", () => {
     plusOpen = !plusOpen;
@@ -1850,6 +1863,9 @@
         showToast(msg.text || "");
         break;
 
+      case "tearVisible":
+        if(startPin?.moving){startPin.native=true;startPin.el.style.opacity="0";}
+        break;
       case "dockMotion": stretch=msg.near?1:0;if(msg.absorbed)recoil=1;break;
       case "pulseStop":
         hintUntil=0;idleOverlay.title="点击输入 · 右键设置";break;

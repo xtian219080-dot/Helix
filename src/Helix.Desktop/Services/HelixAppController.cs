@@ -807,7 +807,12 @@ public sealed partial class HelixAppController : IDisposable
             case "clearPulseFeedback":
                 State.Config.PulseSkips.Clear();State.Config.PulsePauses.Clear();State.PulseHistory.Clear();
                 SaveState();BroadcastState();break;
+            case "startTear":
+                if(sourceSurface=="gate"&&root.TryGetProperty("anchor",out var grab)&&grab.TryGetDouble(out var fraction))StartTear(fraction);
+                break;
+            case "cancelTear":EndTear(false);break;
             case "showPulseCard":
+                if(EndTear(true))break;
                 if(root.TryGetProperty("detach",out var detached) && detached.GetBoolean() && !queued && pendingBatch==null){
                     kind="";hint="";steps.Clear();offerId++;
                 }
@@ -1517,6 +1522,16 @@ public sealed partial class HelixAppController : IDisposable
 
             switch (tc.Name.ToLowerInvariant())
             {
+                case "configure_relay":
+                    return (new AdaptiveBlock{Kind="status",Heading="接力偏好",Body="选择工具后立即保存。尚未修改。",
+                        Actions=[new BlockAction{Type="manage_resources",Label="资源与 Agent",Style="primary"}]},null);
+                case "prepare_local_agent":{
+                    string draft=args.TryGetProperty("prompt",out var value)?value.GetString()?.Trim()??"":"";
+                    if(draft.Length==0||draft.Length>2000)return (null,null);
+                    return (new AdaptiveBlock{Kind="status",Heading="本地接力 · 待核对",Body=draft,
+                        Actions=[new BlockAction{Type="quick_relay",Label="预览接力",Payload=draft,Style="primary"},
+                                 new BlockAction{Type="manage_resources",Label="更换工具"}]},null);
+                }
                 case "open_resource":
                 case "handoff_to_resource":
                 {
@@ -1588,7 +1603,7 @@ public sealed partial class HelixAppController : IDisposable
             case "handoff_resource":
             {
                 var block=Propose(target,type=="handoff_resource",payload,State.ActiveSessionId??"",true);
-                if(block.Actions.Count!=2){Announce(block.Body);break;}
+                if(block.Actions.Count!=2||block.Actions[0].Type!="confirm_prime"){Announce(block.Body);break;}
                 bool allow=System.Windows.MessageBox.Show(block.Body,block.Heading,MessageBoxButton.YesNo,
                     MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
                 await DecideProposal(block.Actions[0].Target,allow);
@@ -2222,6 +2237,7 @@ public sealed partial class HelixAppController : IDisposable
     public void Dispose()
     {
         relayCancel?.Cancel();synapseAnalysis?.Cancel();
+        tearClock?.Stop();
         _pulseTimer.Stop();
         StopPreview();feedback?.Close();feedback=null;
         _activeChatCts?.Cancel();
