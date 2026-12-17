@@ -39,3 +39,8 @@ jobs:
           name: Helix-v0.30-alpha-win-x64
           path: dist/
 
+      - run: git archive --format=zip --output=Helix-source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Helix-source
+          path: Helix-source.zip

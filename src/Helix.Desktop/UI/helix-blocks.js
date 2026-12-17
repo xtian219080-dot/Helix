@@ -62,7 +62,7 @@
           parts.push(`<button class="hx-btn ghost" data-hx-switch-chat="1" title="查看完整对话流">切回对话</button>`);
         }
         if (typeof opts.onClose === "function") {
-          parts.push(`<button class="hx-btn ghost" data-hx-close-surface="1" title="收起这张聚焦卡片">完成收起</button>`);
+          parts.push(`<button class="hx-btn ghost" data-hx-close-surface="1" title="收起这张聚焦卡片">收纳</button>`);
         }
         parts.push(`</div>`);
       }

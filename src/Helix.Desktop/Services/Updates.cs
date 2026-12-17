@@ -60,6 +60,11 @@ public sealed partial class HelixAppController
             if(!File.Exists(Path.Combine(app,"Helix.Update.exe"))||!File.Exists(Path.Combine(app,"Helix.exe"))||
                 (File.GetAttributes(app)&FileAttributes.ReparsePoint)!=0||
                 _dataDir.StartsWith(app+"\\",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+            if(Directory.GetParent(app)==null || Directory.GetDirectories(app).Any(d=>
+                !new[]{"assets","ui","runtimes","helix.exe.webview2"}.Contains(Path.GetFileName(d).ToLowerInvariant()))||
+                Directory.GetFiles(app).Any(f=>!new[]{".exe",".dll",".md",".config",".json"}.Contains(Path.GetExtension(f).ToLowerInvariant()))){
+                Note("请将程序置于独立目录，未修改当前文件");return;
+            }
             var token=Guid.NewGuid().ToString("N");var stage=app+".next-"+token;
             Note("下载并校验 "+tag+"…");
             var data=await client.GetByteArrayAsync("https://github.com/"+ReleaseRepo+"/releases/download/"+tag+"/"+name);

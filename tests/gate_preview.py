@@ -75,6 +75,23 @@ with sync_playwright() as w:
  assert p.locator('[data-syn=abort]').count()==1
  run("""receive({type:"synapseReply",id:"s1",op:"run"})""")
  assert not run('sent.some(x=>x.op==="run")')
+ state(hasApiKey=True,synapseTasks=[],activeFocusSurface=dict(id='f',title='复习',blocks=[dict(kind='checklist',items=[dict(id='a',text='复习')])]))
+ run("""document.querySelector('[data-plus=synapse]').click()""")
+ p.locator('#synText').fill('只拟方案，不执行')
+ p.locator('[data-syn=extract]').evaluate("b=>b.click()")
+ assert run("sent.at(-1).op")=="extract"
+ run("""receive({type:'synapseReply',op:'extract',draft:'【明确】不要启动软件'})""")
+ p.locator('[data-candidate]').evaluate('b=>b.click()')
+ assert p.locator('#synText').input_value()=='【明确】不要启动软件'
+ run("""document.querySelector('.syn-card [data-close-drawer]').click()""")
+ assert run("""()=>{const h=document.querySelector('#focusSurface .hx-surface-head'), f=document.getElementById('focusSurface');
+ if(!h)return false;
+ const capture=f.setPointerCapture; f.setPointerCapture=()=>{};
+ const drag=x=>{for(const [type,pos] of [['pointerdown',10],['pointermove',x],['pointerup',x]])h.dispatchEvent(new PointerEvent(type,{clientX:pos,clientY:10,pointerId:1,bubbles:true}))};
+ const count=()=>sent.filter(m=>m.action==='showPulseCard'&&m.atPointer).length;
+ drag(30);if(count())return false;drag(99);f.setPointerCapture=capture;
+ return count()===1&&!f.classList.contains('tethered')}"""
+ )
  for width in [320,468]:
   assert run("""width=>{const root=document.createElement('section');root.style.cssText='position:absolute;left:0;top:0;width:'+width+'px';document.body.append(root);
    HelixBlocks.renderSurface(root,{title:'考前复习',blocks:['summary','checklist','resources','compare','choice','keypoints','status'].map(kind=>({kind,heading:'本节重点',body:'复习与自测',items:[{id:'1',text:'复述要点'}],resources:[{title:'课程资料'}],columns:[{title:'甲',points:['左']},{title:'乙',points:['右']}],options:[{label:'自己复述'}],points:['机制']}))},{});

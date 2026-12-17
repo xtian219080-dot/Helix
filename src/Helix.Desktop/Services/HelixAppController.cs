@@ -1972,6 +1972,7 @@ public sealed partial class HelixAppController : IDisposable
             BroadcastState();
         }
 
+        if(choice=="never"||choice=="ignore"||choice=="later"||choice=="reject")return;
         if (actionType == "open_bundle" && root.TryGetProperty("paths", out var pathsEl) && pathsEl.ValueKind == JsonValueKind.Array)
         {
             var paths = pathsEl.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
@@ -1986,7 +1987,7 @@ public sealed partial class HelixAppController : IDisposable
             var authorized = State.Resources.FirstOrDefault(r =>
                 (!string.IsNullOrEmpty(resId) && r.Id == resId) ||
                 (!string.IsNullOrEmpty(resPath) && r.Path.Equals(resPath, StringComparison.OrdinalIgnoreCase)));
-            if (authorized is not null)
+            if (!isPreview && choice=="accept" && authorized is not null && authorized.OwnedOrAvailable && authorized.ShareWithAi)
                 ExecuteOpenPath(authorized.Path, authorized.Id, collapseAfter: false);
             return;
         }

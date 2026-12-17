@@ -408,7 +408,7 @@
     bar.classList.toggle("tools",details);
     renderSenseWhisper();composeLayout();updateTargetHeight();
   }
-  dnaAnchor.title="单击收起 · 右键查看感知与设置";
+  dnaAnchor.title="单击收起 · 长按打开 Synapse (Alt+S) · 右键设置";
   dnaAnchor.addEventListener("contextmenu",toggleTools);
   promptInput.addEventListener("keydown",e=>{if(e.ctrlKey && e.key===",")toggleTools(e);});
   if(typeof ResizeObserver!=="undefined"){
@@ -755,7 +755,7 @@
       },
       onClose: () => {
         focusViewActive = false;
-        sendToHost({ action: "closeFocusSurface" });
+        syncFocusViewMode();startSmoothCollapse();
       }
     });
     const current=appState.activeFocusSurface;
@@ -1039,7 +1039,19 @@
   }
 
   // Synapse shares the existing drawer and never requests a launch.
-  let synTask, synSource, synPending;
+  let synTask, synSource, synPending, extraction;
+  window.addEventListener("keydown",e=>{
+    if(e.altKey&&e.code==="KeyS"&&!e.repeat&&mode!=="idle"){
+      e.preventDefault();if(inlineDrawer.querySelector(".syn-card")&&inlineDrawer.classList.contains("open"))closeInlineDrawer();else showSynapse();
+    }
+  });
+  inlineDrawer.addEventListener("toggle",()=>updateTargetHeight(),true);
+  inlineDrawer.addEventListener("click",e=>{
+    const option=e.target.closest("[data-candidate]");
+    if(!option)return;
+    const field=document.getElementById("synText");
+    field.value=option.textContent;synSource="suggestion";field.focus();
+  });
   const synEsc=s=>HelixMarkdown.escapeHtml(String(s??""));
   const synButton=(op,title,main=false)=>`<button class="pill-action ${main?'primary':''}" data-syn="${op}">${title}</button>`;
   const setupBtn=(op,label)=>`<button class="pill-action" data-setup="${op}">${label}</button>`;
@@ -1066,14 +1078,15 @@
     const active=tasks.map((t,i)=>({t,i})).filter(({t})=>!["已验证","已取消"].includes(t.status))
       .sort((a,b)=>Number(b.t.status==="执行中")-Number(a.t.status==="执行中")).slice(0,4);
     if(!active.length)return "";
-    return `<div class="orbit"><svg viewBox="0 0 320 94" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fib"><stop stop-color="#68ead7"/><stop offset="1" stop-color="#b3a0fc"/></linearGradient></defs>
+    return `<div class="orbit" aria-label="活动任务"><svg viewBox="0 0 320 94" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fib"><stop stop-color="#68ead7"/><stop offset="1" stop-color="#b3a0fc"/></linearGradient></defs>
     <g fill="none" stroke="url(#fib)"><path stroke-width="3" d="M13 10 C57 33 0 56 35 84 M35 10 C0 33 57 56 13 84"/>
     ${active.map((_,j)=>`<path opacity=".6" d="M24 47 Q43 47 53 ${(j+.5)*94/active.length} H76"/>`).join("")}</g></svg>
-    ${active.map(({t,i})=>`<button data-syn="view" data-index="${i}"><i></i><small>${synEsc(t.status)}</small><span>${synEsc(t.need)}</span></button>`).join("")}</div>`;
+    ${active.map(({t,i})=>`<button data-syn="view" data-task-id="${synEsc(t.id)}"><i></i><small>${synEsc(t.status)}</small><span>${synEsc(t.need)}</span></button>`).join("")}</div>`;
   }
   function showSynapse(id="", excerpt=""){
     plusOpen=false;plusPopover.classList.remove("open");btnPlus.classList.remove("active");
     const tasks=appState.synapseTasks||[];
+    if(!id&&!excerpt&&tasks.some(t=>t.status==="待验收"))recoil=.5;
     const t=synTask=tasks.find(x=>x.id===id);
     synSource=excerpt?"chat":"manual";
     const resources=(appState.resources||[]).filter(r=>r.ownedOrAvailable && r.supportsContextHandoff);
@@ -1082,8 +1095,9 @@
     if(!t){
       html+=taskOrbit(tasks)+relaySettings()+`<textarea id="synText" maxlength="2000" placeholder="哪里不顺手？也可以先记一个想法" aria-label="需求">${synEsc(excerpt)}</textarea>
       <div>${synButton('add','保存需求',true)} <small>仅保存在此设备</small></div>
+      ${appState.hasApiKey?'<div>'+synButton('extract','AI 归纳并排序')+'<small>仅发送输入框内容至当前模型</small></div><div id="synCandidates"></div>':''}
       ${!excerpt&&appState.messages?.some(m=>m.role==='user')?'<div>'+synButton('recent','摘录最近 5 条发言')+' <small>可编辑后保存</small></div>':''}`;
-      html+=(tasks.length?"<details><summary>全部记录 · "+tasks.length+"</summary>":"")+tasks.map((x,i)=>`<button class="syn-row" data-syn="view" data-index="${i}"><small>${synEsc(x.status)}</small><span>${synEsc(x.need)}</span></button>`).join("");
+      html+=(tasks.length?"<details><summary>全部记录 · "+tasks.length+"</summary>":"")+tasks.map((x,i)=>`<button class="syn-row" data-syn="view" data-task-id="${synEsc(x.id)}"><small>${synEsc(x.status)}</small><span>${synEsc(x.need)}</span></button>`).join("");
       if(tasks.length)html+="</details>";
       if(appState.finishedLists?.length)html+='<details><summary>已完成的清单</summary>'+appState.finishedLists.map(s=>'<p>'+synEsc(s.title)+'<br>'+s.blocks.flatMap(b=>b.items||[]).map(i=>(i.done?'✓ ':'○ ')+synEsc(i.text)).join('<br>')+'</p>').join("")+'</details>';
     }else{
@@ -1117,6 +1131,10 @@
     const text=document.getElementById("synText")?.value.trim()||"";
     const plan=document.getElementById("synPlan")?.value.trim()||"";
     const agent=(appState.resources||[]).filter(r=>r.ownedOrAvailable&&r.supportsContextHandoff)[document.getElementById("synAgent")?.value]?.title||"";
+    if(op==="extract"){
+      if(!text)return showToast("请先填写或摘录发言");
+      extraction=b;b.dataset.syn="cancel";b.textContent="取消归纳";
+    }
     if(op==="recent"){
       if(text)return showToast("请先保存或清空正在编辑的需求");
       const recent=appState.messages.filter(m=>m.role==="user").slice(-5).map(m=>m.content).join("\n\n");
@@ -1124,7 +1142,7 @@
       if(recent.length>2000)showToast("已保留最后 2000 字，请核对原文");
       return;
     }
-    if(op==="view")return showSynapse(appState.synapseTasks[b.dataset.index].id);
+    if(op==="view")return showSynapse(b.dataset.taskId);
     if(op==="back")return showSynapse();
     if(op==="edit")return showSynapse(t.id);
     if(op==="remove"){b.dataset.syn="delete";b.textContent="确认删除记录及历史";return;}
@@ -1149,6 +1167,14 @@
     sendToHost({action:"synapse",op,id:t?.id||"",revision:String(t?.revision||0),text:op==="plan"?plan:text,agent,source:synSource});
   });
   function synReply(m){
+    if(m.op==="extract"){
+      if(!extraction?.isConnected)return;
+      extraction.dataset.syn="extract";extraction.textContent="AI 归纳并排序";
+      if(m.error)return showToast(m.error);
+      const node=document.getElementById("synCandidates");
+      node.innerHTML='<small>选择一条填入编辑框，确认后再保存</small>'+m.draft.split(/\n+/).filter(Boolean).slice(0,4).map(s=>`<button class="syn-row" data-candidate>${synEsc(s)}</button>`).join("");
+      updateTargetHeight();return;
+    }
     if(m.op==="analyze"){
       if(!synPending?.isConnected || synTask?.id!==m.id)return;
       synPending.dataset.syn="analyze";synPending.textContent="重新分析";
@@ -1161,7 +1187,14 @@
       return m.error&&showToast(m.error);
     }
     if(m.error)return showToast(m.error);
-    if(["run","model","fill"].includes(m.op)&&(!synTask||synTask.id!==m.id))return;
+    if(["run","model","fill"].includes(m.op)&&(!synTask||synTask.id!==m.id)){
+      if(!synTask && inlineDrawer.querySelector(".orbit")){
+        const tasks=appState.synapseTasks||[];
+        const old=inlineDrawer.querySelector(".orbit");
+        old.outerHTML=taskOrbit(tasks);
+      }
+      return;
+    }
     if(inlineDrawer.querySelector(".syn-card")&&inlineDrawer.classList.contains('open'))showSynapse(m.id);
   }
 
@@ -1357,7 +1390,17 @@
     });
   }
 
-  let dnaDragged = false;
+  let dnaDragged = false,holdTimer;
+  dnaAnchor.addEventListener("mousedown",e=>{
+    if(e.button!==0)return;
+    holdTimer=setTimeout(()=>{
+      if(dragStart&&!dnaDragged){
+        dragStart=null;dnaDragged=true;showSynapse();
+      }
+    },420);
+  });
+  window.addEventListener("mouseup",()=>clearTimeout(holdTimer));
+  window.addEventListener("blur",()=>clearTimeout(holdTimer));
   idleOverlay.addEventListener("mouseenter", () => (idleHover = 1));
   idleOverlay.addEventListener("mouseleave", () => (idleHover = 0));
   idleOverlay.addEventListener("mousedown", (e) => {
