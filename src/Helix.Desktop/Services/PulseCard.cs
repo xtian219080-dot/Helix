@@ -112,17 +112,38 @@ public sealed partial class HelixAppController
     private sealed class Strand:FrameworkElement
     {
         private double phase,spread=1;
+        private readonly Stopwatch weave=new();
+        private bool inward;
+        public void Weave(bool fold){inward=fold;weave.Restart();InvalidateVisual();}
         private bool stopped;
         private readonly M.Pen[] pens={new(Ink("#80F1D6"),2.35),new(Ink("#BCA6FF"),2.35)};
         private readonly M.Pen rung=new(Ink("#6077BEBB"),1);
         public void Advance(bool busy,bool pause,bool compact,bool hover){
             double target=hover?1.18:compact?.84:1;
-            if(pause && stopped && Math.Abs(target-spread)<.01)return;
+            if(!weave.IsRunning && pause && stopped && Math.Abs(target-spread)<.01)return;
             stopped=pause;spread+=(target-spread)*.22;
             if(!pause)phase=(phase+(busy?.136:hover?.084:.025))%(Math.PI*2);
             InvalidateVisual();
         }
         protected override void OnRender(M.DrawingContext dc){
+            if(weave.IsRunning){
+                double t=weave.Elapsed.TotalMilliseconds/285;
+                if(t>=1)weave.Stop();
+                else if(Window.GetWindow(this) is Window host){
+                    double span=Math.Max(1,host.ActualWidth-49)*(inward?1-t:t);
+                    dc.PushOpacity(.76*Math.Sin(t*Math.PI));
+                    for(int i=0;i<2;i++){
+                        double y=i==0?-10:40;
+                        var line=new M.StreamGeometry();
+                        using(var curve=line.Open()){
+                            curve.BeginFigure(new System.Windows.Point(15,i==0?1:29),false,false);
+                            curve.BezierTo(new System.Windows.Point(23,y),new System.Windows.Point(23+span*.25,y),new System.Windows.Point(15+span,y),true,true);
+                        }
+                        dc.DrawGeometry(null,pens[i],line);
+                    }
+                    dc.Pop();
+                }
+            }
             double X(double y)=>spread*8*Math.Sin(y*Math.PI/14+phase);
             for(int y=2;y<28;y+=4)dc.DrawLine(rung,new System.Windows.Point(15-X(y),y+1),new System.Windows.Point(15+X(y),y+1));
             for(int i=0;i<2;i++){
@@ -170,6 +191,7 @@ public sealed partial class HelixAppController
                 EasingFunction=new System.Windows.Media.Animation.CubicEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseInOut},
                 FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop});
         }
+        if(motion)strand?.Weave(compact);
         pane.IsHitTestVisible=!compact;pane.IsEnabled=!compact;
         Slide(pane,UIElement.OpacityProperty,pane.Opacity,compact?0:1,compact?105:250);
         Slide(w,FrameworkElement.WidthProperty,oldWidth,width,245);

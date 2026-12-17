@@ -800,6 +800,10 @@
 
   const btnChat=document.getElementById("btnChat");
   btnChat.addEventListener("click",()=>{
+    if(inlineDrawer.classList.contains("open")&&!inlineDrawer.dataset.shape&&inlineDrawer.querySelector(".syn-card")){
+      compactSyn("pill");
+      if(mode==="chat"){promptInput.focus();return;}
+    }
     const expand=mode!=="chat" || focusViewActive;
     focusViewActive=false;
     syncFocusViewMode();
@@ -855,6 +859,7 @@
     plusPopover.classList.remove("open");
     plusUrlRow.classList.remove("open");
     btnPlus.classList.remove("active");
+    rememberIdea();
     inlineDrawer.classList.remove("open");
     gatePanel.classList.remove("chat-visible", "ui-visible", "is-focus-mode");
     mode = "idle"; details=false;bar.classList.remove("tools");
@@ -865,6 +870,7 @@
   }
 
   function applyAppearance() {
+    gatePanel.classList.toggle("still",appState.config.animationsEnabled===false);
     document.body.classList.remove("glass-light", "glass-solid");
     if (appState.config.glassPreset === "light") document.body.classList.add("glass-light");
     if (appState.config.glassPreset === "solid") document.body.classList.add("glass-solid");
@@ -1105,6 +1111,10 @@
   function drawerMorph(from,closing=false){
     updateTargetHeight();
     if(!motionOK())return;
+    inlineDrawer.querySelectorAll(".moon path").forEach((path,i)=>{
+      const pull=[{transform:"translate(0,0)"},{transform:"translate("+(i?6:-6)+"px,0)"}];
+      path.animate(closing?pull.reverse():pull,{duration:185,easing:"ease-in-out"});
+    });
     const h=inlineDrawer.getBoundingClientRect().height;
     const base={clipPath:"inset(0 round 17px)",opacity:1};
     const small={clipPath:"inset(84% 76% 0 0 round 22px)",opacity:0};
@@ -1116,6 +1126,7 @@
     if(!section)return;
     const h=inlineDrawer.offsetHeight;
     if(!inlineDrawer.dataset.shape)synOffset=inlineDrawer.scrollTop;
+
     inlineDrawer.querySelector(".moon-chip")?.remove();
     delete inlineDrawer.dataset.shape;
     if(level){
@@ -1242,13 +1253,13 @@
       <small>手动接力需自行粘贴提交。标记仅作记录，不能证明云端已接收。</small><div>${synButton("sent","我已提交")}</div></section>`);
   }
   function synReply(m){
-    if(!m.error&&["quick","add"].includes(m.op)&&!synTask){
+    if(!m.error&&["quick","add"].includes(m.op)&&!synTask&&inlineDrawer.querySelector("#synText")){
       ideaDraft="";
       const field=inlineDrawer.querySelector(".syn-card #synText");
       if(field)field.value="";
     }
     if((m.op==="quick"||m.preview)&&inlineDrawer.classList.contains("open")){
-      if(m.error){showToast(m.error);return showSynapse();}
+      if(m.error){showToast(m.error);return;}
       showSynapse(m.id);
       if(synTask?.status==="待接力")openPacket(synTask);
       else showToast("已有同一需求，已打开原记录");
@@ -1296,6 +1307,8 @@
     inlineDrawer.classList.add("open");
     inlineDrawer.scrollTop = 0;
     if(inlineDrawer.querySelector(".syn-card")){
+      if(inlineDrawer.classList.contains("open")&&document.activeElement===promptInput)promptInput.blur();
+      inlineDrawer.dataset.status=synTask?.status||"草稿";
       if(shape)compactSyn(shape);
       else drawerMorph(old);
     }

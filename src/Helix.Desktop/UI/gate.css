@@ -1182,3 +1182,12 @@
 .inline-drawer[data-shape=tiny] .moon-chip :is(span,small,button+button){display:none}
 .gate-panel:has(.inline-drawer.open:not([data-shape]) .syn-card) #promptInput{visibility:hidden}
 @media(prefers-reduced-motion:reduce){.moon path{animation:none}}
+
+.gate-panel:has(.inline-drawer.open:not([data-shape]) .syn-card) :is(#promptInput,#btnSend){display:none}
+.gate-panel:has(.inline-drawer.open:not([data-shape]) .syn-card) .input-bar:before{content:"收起卡片，继续对话";order:1;flex:1;color:#afc1d6;font-size:12px}
+.gate-panel:has(.inline-drawer.open:not([data-shape]) .syn-card) .bar-actions{order:2}
+.inline-drawer[data-status="执行中"] .moon path{animation-duration:1.65s}
+.inline-drawer:is([data-status="已暂停"],[data-status="已取消"],[data-status="已验证"]) .moon path,.still .moon path{animation:none}
+.inline-drawer[data-status="待核对"] .moon path+path{stroke:#ffc992}
+.moon-chip button:last-child{opacity:.4}
+.moon-chip:hover button:last-child,.moon-chip button:focus-visible{opacity:1}

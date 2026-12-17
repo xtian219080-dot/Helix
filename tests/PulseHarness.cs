@@ -7,6 +7,12 @@ class PulseHarness {
  static object app;
  static Type controller;
  const BindingFlags hidden=BindingFlags.NonPublic|BindingFlags.Instance;
+ static void Settle(){
+  var frame=new DispatcherFrame();
+  var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(380)};
+  timer.Tick+=delegate {timer.Stop();frame.Continue=false;};
+  timer.Start();Dispatcher.PushFrame(frame);
+ }
  static void Call(string name){controller.GetMethod(name,hidden).Invoke(app,null);}
  static object Get(string name){return controller.GetField(name,hidden).GetValue(app);}
  static void Set(string name,object value){controller.GetField(name,hidden).SetValue(app,value);}
@@ -22,7 +28,7 @@ class PulseHarness {
    Window card=(Window)Get("card");
    card.UpdateLayout();
    Require(card.IsVisible && card.ActualHeight>=90,"Native card not visible");
-   Call("FoldCard");Require((bool)Get("folded"),"Fold failed");Call("MiniCard");Require((bool)Get("mini"),"Mini failed");Call("FoldCard");Require(!(bool)Get("mini") && !(bool)Get("folded"),"Restore failed");
+   Call("FoldCard");Settle();Require(card.ActualWidth==278 && card.ActualHeight<90 && (bool)Get("folded"),"Fold failed");Call("MiniCard");Settle();Require(card.ActualWidth==68 && (bool)Get("mini"),"Mini failed");Call("FoldCard");Settle();Require(card.ActualWidth==354 && card.ActualHeight>=90 && !(bool)Get("mini") && !(bool)Get("folded"),"Restore failed");
    Call("DismissOffer");
    dynamic state=controller.GetProperty("State").GetValue(app,null);
    var model=state.GetType().Assembly;
