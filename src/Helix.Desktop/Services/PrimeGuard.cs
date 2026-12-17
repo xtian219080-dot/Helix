@@ -69,7 +69,7 @@ public sealed partial class HelixAppController
     private bool ReserveSense(){
         var day=DateTime.Now.ToString("yyyy-MM-dd");
         if(State.SenseDay!=day){State.SenseDay=day;State.SenseCalls=0;}
-        if(State.SenseCalls>=20 || !State.Config.ShareActivityWithAi || !State.Config.PulseEnabled || !State.Config.AiProactiveEnabled)return false;
+        if(State.SenseCalls>=(State.Policies.Last()=="节省"?5:20) || !State.Config.ShareActivityWithAi || !State.Config.PulseEnabled || !State.Config.AiProactiveEnabled)return false;
         State.SenseCalls++; SaveState();return true;
     }
 }

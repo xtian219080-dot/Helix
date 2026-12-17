@@ -36,7 +36,9 @@ public sealed partial class HelixAppController
            _isGateExpanded || _isStreaming || queued || card!=null || BubbleWindow!=null)return;
         var cfg=State.Config;
         int count=cfg.LearnPulse && cfg.PulseSkips.TryGetValue(category,out var n)?n:0;
-        nextHint=DateTime.UtcNow.AddMinutes(count>=2?Math.Min(45,count*5):3);
+        bool quiet=State.Policies.Last()=="专注";
+        if(quiet)expand=false;
+        nextHint=DateTime.UtcNow.AddMinutes(Math.Max(quiet?20:3,count>=2?Math.Min(45,count*5):3));
         kind=category;hint=text;offeredA=prior;offeredB=recent;offeredFile=course;
         int id=++offerId;
         GateWindow?.PostToWeb(new{type="pulseOpening",text});

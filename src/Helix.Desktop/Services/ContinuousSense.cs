@@ -44,6 +44,7 @@ public sealed partial class HelixAppController
         if(assessing || stopped || fullscreen || _isStreaming || _isGateExpanded || card!=null || queued || kind!="" ||
            BubbleWindow!=null || now<nextHint || !State.Config.PulseEnabled)return;
         var cfg=State.Config;
+        if(State.Policies.Last()=="专注" || Win32Interop.GetIdleMilliseconds()>180000)return;
         var category=timeline.Candidate(now);
         if(category=="" || (category==lastContext && (now-lastContextAt).TotalMinutes<15))return;
         if(cfg.FocusProtection && Win32Interop.GetIdleMilliseconds()<(uint)Math.Max(1000,cfg.FocusPauseMs))return;

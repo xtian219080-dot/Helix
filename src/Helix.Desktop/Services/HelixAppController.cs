@@ -85,7 +85,9 @@ public sealed partial class HelixAppController : IDisposable
             !State.Sessions.Any(s=>s.MatterId==State.ActiveMatterId) &&
             !State.HandoffRecords.Any(h=>h.MatterId==State.ActiveMatterId))
             State.ActiveMatterId=null;
-        State.Version = "0.23.0-alpha";
+        State.Version = "0.30.0-alpha";
+        foreach(var t in State.SynapseTasks.Where(t=>t.Status=="执行中")) t.Change("interrupted","上次运行中断，请先核对外部进度。","");
+        DetectAgent();
         MatterContextAssembler.EnsureDefaultMatters(State);
         SessionManager.EnsureSessionsInitialized(State);
         ResourceDispatchEngine.EnrichKnownResourceProfiles(State);
@@ -410,6 +412,7 @@ public sealed partial class HelixAppController : IDisposable
         {
             version = State.Version,
             synapseTasks = State.SynapseTasks,
+            agentExe=State.AgentExe,agentMode=State.AgentMode,agentCandidate, policies=State.Policies,browserExe=State.BrowserExe,
             finishedLists = State.FinishedLists,
             pulseHistory = State.PulseHistory,
             senseSummary = timeline.Summary(DateTime.UtcNow),
@@ -465,6 +468,7 @@ public sealed partial class HelixAppController : IDisposable
 
         switch (action)
         {
+            case "relaySetup": if(sourceSurface=="gate") SetupRelay(root);break;
             case "synapse": if(sourceSurface=="gate")await SynapseAsync(root); break;
             case "completeList": CompleteList(root.GetProperty("id").GetString()??"");break;
             case "ready":
@@ -2145,6 +2149,7 @@ public sealed partial class HelixAppController : IDisposable
         PrimeDecision? candidate = repetitionDecision
             ?? (offer is not null ? PrimeDecisionEngine.FromProactiveOffer(offer, State) : null);
 
+        if (State.Policies.Last()=="专注") return;
         if (candidate is null && State.Config.CognitiveHooksEnabled && focusState == "idle" && idle >= 45_000 && snap.Valid)
         {
             bool hasForgottenDoc = State.Resources.Any(r =>
@@ -2210,6 +2215,7 @@ public sealed partial class HelixAppController : IDisposable
 
     public void Dispose()
     {
+        relayCancel?.Cancel();synapseAnalysis?.Cancel();
         _pulseTimer.Stop();
         StopPreview();feedback?.Close();feedback=null;
         _activeChatCts?.Cancel();

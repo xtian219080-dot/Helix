@@ -11,6 +11,11 @@ public sealed class HelixState
 {
     public string SenseDay {get;set;} = "";
     public int SenseCalls {get;set;}
+    public string AgentExe {get;set;}="";
+    public string AgentHash {get;set;}="";
+    public string AgentMode {get;set;}="";
+    public string BrowserExe {get;set;}="";
+    public List<string> Policies {get;set;}=new(){"均衡"};
     public List<SynapseTask> SynapseTasks {get;set;} = new();
     public List<AdaptiveSurface> FinishedLists {get;set;} = new();
     public List<string> PulseHistory { get; set; } = new();

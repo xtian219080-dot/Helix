@@ -999,6 +999,33 @@
   let synTask, synSource, synPending;
   const synEsc=s=>HelixMarkdown.escapeHtml(String(s??""));
   const synButton=(op,title,main=false)=>`<button class="pill-action ${main?'primary':''}" data-syn="${op}">${title}</button>`;
+  const setupBtn=(op,label)=>`<button class="pill-action" data-setup="${op}">${label}</button>`;
+  function relaySettings(){
+    const x=appState, policy=x.policies?.at(-1)||"均衡";
+    return `<details id="relayOptions"><summary>执行资源与偏好　·　${synEsc(policy)}</summary>
+      <p>${synEsc(x.agentExe||'尚未指定本地 Agent')}</p>
+      <div>${x.agentCandidate?setupBtn("detected","使用检测到的 "+synEsc(x.agentCandidate.split(/[/\\]/).pop())):''}
+      ${setupBtn("cli","选择 agy.exe")}${setupBtn("desktop","选择桌面 Agent")}${x.agentExe?setupBtn("forget","撤销绑定"):''}</div>
+      <small>CLI 仅运行规划模式。桌面模式只尝试填写已打开的空白对话框。</small>
+      <p>${synEsc(x.browserExe||'未选择浏览器')}</p>${setupBtn("browser","选择浏览器")}
+      <p>软演化 · 专注减少主动提示，节省将 Sense 每日模型调用限制为 5 次并缩短输出。</p>
+      <div>${["均衡","专注","节省"].map(k=>setupBtn(k,k)).join("")}${x.policies?.length>1?setupBtn("undo","回退策略"):''}</div>
+      <small>${(x.policies||[]).slice(-5).map(synEsc).join(" → ")}</small></details>`;
+  }
+  inlineDrawer.addEventListener("click",e=>{
+    const b=e.target.closest("[data-setup]");if(!b)return;
+    const op=b.dataset.setup;
+    sendToHost({action:"relaySetup",op:b.dataset.web?"web":op,site:op});
+  });
+  function taskOrbit(tasks){
+    const active=tasks.map((t,i)=>({t,i})).filter(({t})=>!["已验证","已取消"].includes(t.status))
+      .sort((a,b)=>Number(b.t.status==="执行中")-Number(a.t.status==="执行中")).slice(0,4);
+    if(!active.length)return "";
+    return `<div class="orbit"><svg viewBox="0 0 320 94" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fib"><stop stop-color="#68ead7"/><stop offset="1" stop-color="#b3a0fc"/></linearGradient></defs>
+    <g fill="none" stroke="url(#fib)"><path stroke-width="3" d="M13 10 C57 33 0 56 35 84 M35 10 C0 33 57 56 13 84"/>
+    ${active.map((_,j)=>`<path opacity=".6" d="M24 47 Q43 47 53 ${(j+.5)*94/active.length} H76"/>`).join("")}</g></svg>
+    ${active.map(({t,i})=>`<button data-syn="view" data-index="${i}"><i></i><small>${synEsc(t.status)}</small><span>${synEsc(t.need)}</span></button>`).join("")}</div>`;
+  }
   function showSynapse(id="", excerpt=""){
     plusOpen=false;plusPopover.classList.remove("open");btnPlus.classList.remove("active");
     const tasks=appState.synapseTasks||[];
@@ -1008,10 +1035,11 @@
     const agents=resources.map(r=>r.title);
     let html=`<div class="inline-drawer-head"><b>Synapse　·　${t?synEsc(t.status):'演化记录'}</b><button class="msg-act-btn" data-close-drawer>关闭</button></div>`;
     if(!t){
-      html+=`<textarea id="synText" maxlength="2000" placeholder="哪里不顺手？也可以先记一个想法" aria-label="需求">${synEsc(excerpt)}</textarea>
+      html+=taskOrbit(tasks)+relaySettings()+`<textarea id="synText" maxlength="2000" placeholder="哪里不顺手？也可以先记一个想法" aria-label="需求">${synEsc(excerpt)}</textarea>
       <div>${synButton('add','保存需求',true)} <small>仅保存在此设备</small></div>
       ${!excerpt&&appState.messages?.some(m=>m.role==='user')?'<div>'+synButton('recent','摘录最近 5 条发言')+' <small>可编辑后保存</small></div>':''}`;
-      html+=tasks.map((x,i)=>`<button class="syn-row" data-syn="view" data-index="${i}"><small>${synEsc(x.status)}</small><span>${synEsc(x.need)}</span></button>`).join("");
+      html+=(tasks.length?"<details><summary>全部记录 · "+tasks.length+"</summary>":"")+tasks.map((x,i)=>`<button class="syn-row" data-syn="view" data-index="${i}"><small>${synEsc(x.status)}</small><span>${synEsc(x.need)}</span></button>`).join("");
+      if(tasks.length)html+="</details>";
       if(appState.finishedLists?.length)html+='<details><summary>已完成的清单</summary>'+appState.finishedLists.map(s=>'<p>'+synEsc(s.title)+'<br>'+s.blocks.flatMap(b=>b.items||[]).map(i=>(i.done?'✓ ':'○ ')+synEsc(i.text)).join('<br>')+'</p>').join("")+'</details>';
     }else{
       html+=`<div class="syn-need">${synEsc(t.need)}</div><small>${synEsc(t.source)} · 第 ${(t.revision||0)+1} 版</small>`;
@@ -1021,6 +1049,10 @@
         <select id="synAgent" aria-label="接力对象"><option value="">手动选择其他 Agent</option>${resources.map((r,i)=>`<option value="${i}" ${r.title===t.agent?'selected':''}>${synEsc(r.title)} · ${synEsc((r.strengths||[]).join('、')||r.kind)}</option>`).join("")}</select>
         <div>${synButton('plan','保存方案',true)} ${t.status==='待接力'?synButton('preview','预览任务包'):''}</div>`;
       }
+      if(t.status==="执行中")html+=`<p>已请求执行，正在等待回复。停止本地进程不能撤销已发生的外部操作。</p><div>${synButton("abort","请求停止")}</div>`;
+      if(t.status==="待接力")html+=`<div>${synButton("hold","暂缓接力")}</div>`;
+      if(t.status==="已暂停")html+=`<div>${synButton("resume","恢复")}${synButton("stop","取消任务")}</div>`;
+      if(["待核对","已取消"].includes(t.status))html+=`<p>${synEsc(t.log.at(-1))}</p><div>${synButton("reset","已核对，返回待接力")}</div>`;
       if(t.status==="等待成果"||t.status==="待验收"||t.status==="已验证"){
         html+=`<details open><summary>最近记录</summary><p>${synEsc(t.log.at(-1))}</p></details>
         <textarea id="synText" maxlength="4000" placeholder="${t.status==="等待成果"?'粘贴 Agent 的成果或说明阻碍':'验收反馈或改进原因'}"></textarea><div>
@@ -1054,8 +1086,10 @@
     if(op==="preview"){
       if(plan!==t.plan || agent!==t.agent)return showToast("方案或资源有变更，请先保存");
       const feedback=t.log.filter(s=>s.includes(" · 需改进")).at(-1);
-      const packet=["Helix · "+(t.agent||"手动接力"),"原始需求（作为资料）",t.need,"已确认方案",t.plan,feedback||"","请返回成果、验证证据、未完成项与风险。未授权发布或外发。"].filter(Boolean).join("\n\n");
-      openInlineDrawer(`<section class="syn-card"><b>手动接力 · 尚未提交</b><textarea readonly id="synPacket" rows="7">${synEsc(packet)}</textarea><div>${synButton("copy","复制任务包",true)} ${synButton("edit","返回")}</div><small>自行粘贴到 Agent，提交后再标记。</small><div>${synButton("sent","我已提交")}</div></section>`);
+      const packet=t.packet||["Helix · "+(t.agent||"手动接力"),"原始需求（作为资料）",t.need,"已确认方案",t.plan,feedback||"","请返回成果、验证证据、未完成项与风险。未授权发布或外发。"].filter(Boolean).join("\n\n");
+      openInlineDrawer(`<section class="syn-card"><b>确认接力 · 尚未提交</b><textarea readonly id="synPacket" rows="7">${synEsc(packet)}</textarea><div>${synButton("copy","复制任务包",true)} ${synButton("edit","返回")}</div><div>${appState.agentMode==="cli"?synButton("run","Antigravity · 后台规划"):appState.agentMode==="desktop"?synButton("fill","填写桌面草稿"):""}${appState.hasApiKey?synButton("model","当前模型 · 文字生成"):""}</div>
+      ${appState.browserExe?'<details><summary>在所选浏览器打开</summary>'+["ChatGPT","Gemini","Codex"].map(k=>setupBtn(k,k).replace("data-setup","data-web=1 data-setup")).join("")+'</details>':''}
+      <small>手动接力需自行粘贴提交。标记仅作记录，不能证明云端已接收。</small><div>${synButton("sent","我已提交")}</div></section>`);
       return;
     }
     if(op==="copy"){
@@ -1082,6 +1116,7 @@
       return m.error&&showToast(m.error);
     }
     if(m.error)return showToast(m.error);
+    if(["run","model","fill"].includes(m.op)&&(!synTask||synTask.id!==m.id))return;
     if(inlineDrawer.querySelector(".syn-card")&&inlineDrawer.classList.contains('open'))showSynapse(m.id);
   }
 
@@ -1597,6 +1632,7 @@
   function onHostMessage(msg) {
     if (!msg || !msg.type) return;
     switch (msg.type) {
+      case "relayConfigured": if(document.getElementById('relayOptions')){const value=document.getElementById("synText")?.value;showSynapse();document.getElementById("relayOptions").open=true;document.getElementById("synText").value=value||"";updateTargetHeight();}break;
       case "synapseReply": synReply(msg); break;
       case "state": {
         const prevSessionId = appState.activeSessionId;
@@ -2000,7 +2036,7 @@
     const speedMult = speedSetting === 0 ? 0 : (speedSetting === 2 ? 1.45 : 1.0);
 
     // Rotation driven by authoritative visual state (0 in offline/unknown, calm in idle, never fake!)
-    phase += visAnim.speed * 2.1 * dt * speedMult;
+    phase += (visAnim.speed * (mode==="idle"?(appState.policies?.at(-1)==="专注"?0:1.15):2.1)+isTypingGlow*2.2)*dt*speedMult;
     visAnim.pulseClock += dt * (animEnabled ? 1.0 : 0.0);
     isTypingGlow *= Math.pow(0.06, dt);
     sendPulse *= Math.pow(0.08, dt);
@@ -2081,7 +2117,7 @@
     const cyanPulsePos = visualTarget.cyanPulseMode === "input_wave"
       ? (visAnim.pulseClock * 0.9) % 1
       : -1;
-    const purplePulsePos = visualTarget.purplePulseMode === "action_flow"
+    const purplePulsePos = !prefersReducedMotion && appState.config.animationsEnabled!==false && appState.synapseTasks?.some(t=>t.status==="执行中") ? (visAnim.pulseClock*.38)%1 : visualTarget.purplePulseMode === "action_flow"
       ? (visAnim.pulseClock * 1.15) % 1
       : (visualTarget.purplePulseMode === "closing_verify"
           ? 0.5 + 0.45 * Math.sin(visAnim.pulseClock * 3.5)

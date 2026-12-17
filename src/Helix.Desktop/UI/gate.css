@@ -1101,3 +1101,16 @@
 .inline-drawer:has(.syn-card){flex:0 1 auto;min-height:116px;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#53667a transparent}
 .msg-col,.msg-surface-host,.hx-block,.hx-surface,.hx-surface-head{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
 .msg-actions{flex-wrap:wrap}
+.syn-card details[open]>div,.syn-card>div:not(.orbit){display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.syn-card .syn-need{display:block!important}
+.syn-card details[open]>p,.syn-card details[open]>div{margin:8px 0}
+.syn-card .pill-action{font-size:12px;white-space:normal}
+.syn-card summary{padding-block:4px}
+.orbit{display:grid;position:relative;background:linear-gradient(105deg,#193649ab,#292e4c85);border-radius:16px;padding:0 6px 0 22%;min-height:94px}
+.orbit svg{width:100%;height:100%;position:absolute;pointer-events:none}
+.orbit button{background:none;border:none;cursor:pointer;position:relative;text-align:left;color:#edf7ff;display:flex;gap:9px;align-items:center;min-width:0;min-height:28px;border-radius:12px;font:inherit}
+.orbit button:hover{background:#b9d9ff14}
+.orbit i{height:6px;width:6px;border-radius:50%;background:#84eddb;box-shadow:0 0 0 4px #84eddb19;flex:none}
+.orbit button:nth-child(odd) i{background:#b29cf1}
+.orbit small{flex:none}
+.orbit span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
