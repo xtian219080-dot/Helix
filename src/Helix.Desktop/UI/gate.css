@@ -1086,3 +1086,18 @@
 #focusSurface.detaching {transform:scale(.97);opacity:.73}
 .gate-panel .sense-whisper {margin:4px 16px}
 #btnChat[aria-expanded=true]{color:var(--digital);background:#88eddc10}
+
+/* Synapse */
+.syn-card{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:5px 3px 5px 13px;position:relative;color:#e4edff;font:13px/1.6 "Microsoft YaHei UI",sans-serif;overflow-wrap:anywhere}
+.syn-card:before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:3px;background:linear-gradient(#74ebd6,transparent 48%,#b6a2ff);border-radius:5px}
+.syn-card b,.syn-card summary{color:#91eddf;cursor:pointer}
+.syn-card textarea,.syn-card select,.syn-row{min-width:0;width:100%;box-sizing:border-box;background:#101d30;color:#e3ebff;border:1px solid #9bb3e02b;border-radius:12px;padding:9px 12px;font:inherit;resize:none}
+.syn-card textarea:focus,.syn-row:hover{outline:1px solid #84dace}
+.syn-card small{color:#b5c3dc;font-size:12px}
+.syn-card p,.syn-need{white-space:pre-wrap;margin:0;max-height:130px;overflow:auto}
+.syn-row{display:flex;gap:12px;align-items:center;cursor:pointer}
+.syn-row span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.syn-row small{color:#bfb3ff;flex:none}
+.inline-drawer:has(.syn-card){flex:0 1 auto;min-height:116px;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#53667a transparent}
+.msg-col,.msg-surface-host,.hx-block,.hx-surface,.hx-surface-head{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.msg-actions{flex-wrap:wrap}

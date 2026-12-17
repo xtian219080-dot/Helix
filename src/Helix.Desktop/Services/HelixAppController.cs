@@ -85,7 +85,7 @@ public sealed partial class HelixAppController : IDisposable
             !State.Sessions.Any(s=>s.MatterId==State.ActiveMatterId) &&
             !State.HandoffRecords.Any(h=>h.MatterId==State.ActiveMatterId))
             State.ActiveMatterId=null;
-        State.Version = "0.22.0-preview";
+        State.Version = "0.23.0-alpha";
         MatterContextAssembler.EnsureDefaultMatters(State);
         SessionManager.EnsureSessionsInitialized(State);
         ResourceDispatchEngine.EnrichKnownResourceProfiles(State);
@@ -409,6 +409,8 @@ public sealed partial class HelixAppController : IDisposable
         return new
         {
             version = State.Version,
+            synapseTasks = State.SynapseTasks,
+            finishedLists = State.FinishedLists,
             pulseHistory = State.PulseHistory,
             senseSummary = timeline.Summary(DateTime.UtcNow),
             senseCalls = State.SenseDay==DateTime.Now.ToString("yyyy-MM-dd")?State.SenseCalls:0,
@@ -463,6 +465,8 @@ public sealed partial class HelixAppController : IDisposable
 
         switch (action)
         {
+            case "synapse": if(sourceSurface=="gate")await SynapseAsync(root); break;
+            case "completeList": CompleteList(root.GetProperty("id").GetString()??"");break;
             case "ready":
                 BroadcastState();
                 break;
@@ -1572,42 +1576,13 @@ public sealed partial class HelixAppController : IDisposable
                 await DecideProposal(target,type=="confirm_prime");break;
             case "open_resource":
             case "open_url":
-            {
-                var hit = State.Resources.FirstOrDefault(r => r.Id == target || r.Path.Equals(target, StringComparison.OrdinalIgnoreCase))
-                    ?? LinkCatalogService.Resolve(State.Resources, target).Match;
-                if (hit is not null)
-                    ExecuteOpenPath(hit.Path, hit.Id, collapseAfter: false);
-                else if (LinkCatalogService.IsWebsite(target) || (LinkCatalogService.IsLocalWindowsPath(target) && File.Exists(target)))
-                {
-                    bool sentRequest=TryLaunchSilent(target);
-                    GateWindow?.PostToWeb(new { type = "toast", text = (sentRequest?"已请求打开 ":"打开失败 ")+DisplayTarget(target) });
-                }
-                else
-                    GateWindow?.PostToWeb(new { type = "toast", text = $"未找到资源「{target}」" });
-                break;
-            }
-
             case "handoff_resource":
             {
-                var hit = State.Resources.FirstOrDefault(r => r.Id == target)
-                    ?? LinkCatalogService.Resolve(State.Resources, target).Match
-                    ?? State.Resources.FirstOrDefault(r => r.OwnedOrAvailable && r.Title.ContainsIgnoreCase(target));
-                if (hit is null)
-                {
-                    GateWindow?.PostToWeb(new { type = "toast", text = $"未找到已授权资源「{target}」" });
-                    return;
-                }
-                var matter = State.ActiveMatterId is not null ? State.Matters.FirstOrDefault(m => m.Id == State.ActiveMatterId) : null;
-                string prompt = ResourceDispatchEngine.BuildHandoffPrompt(
-                    State, matter, hit, string.IsNullOrWhiteSpace(payload) ? $"协作处理：{hit.Title}" : payload,
-                    _activeDeepSense, _pulse.LastExternalSnapshot, excludeAmbientSense: false);
-                var (run, _) = await _actionExecutor.ExecuteHandoffAsync(State, hit, matter, "understand", payload, prompt, CancellationToken.None);
-                _lastActionRun = run;
-                State.RecentActionRuns.Add(run);
-                RecordResourceUse(hit.Path, hit.Id);
-                SaveState();
-                BroadcastState();
-                GateWindow?.PostToWeb(new { type = "actionExecuted", text = run.FeedbackMessage, collapse = false });
+                var block=Propose(target,type=="handoff_resource",payload,State.ActiveSessionId??"",true);
+                if(block.Actions.Count!=2){Announce(block.Body);break;}
+                bool allow=System.Windows.MessageBox.Show(block.Body,block.Heading,MessageBoxButton.YesNo,
+                    MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+                await DecideProposal(block.Actions[0].Target,allow);
                 break;
             }
 

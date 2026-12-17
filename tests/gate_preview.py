@@ -57,6 +57,17 @@ with sync_playwright() as w:
  assert run('sent.at(-1).text')=='甲'
  run("""receive({type:"chatFinished",id:"mock",fullText:"",autoFocusSurface:{title:"复习",sessionId:"a",blocks:[{kind:"checklist",items:[{id:"x",text:"复述"}]}]}})""")
  assert p.locator('#focusSurface .hx-check-item').count()==1
+ run("""document.querySelector('[data-plus=synapse]').click()""")
+ p.locator('#synText').fill('减少打断')
+ p.locator('[data-syn=add]').evaluate('b=>b.click()')
+ assert run('sent.at(-1).text')=='减少打断'
+ state(synapseTasks=[dict(id='s1',need='减少打断',source='主动记录',status='待接力',log=[],plan='集中提问',agent='',revision=1)])
+ run("""receive({type:"synapseReply",id:"s1",op:"add"})""")
+ p.locator('[data-syn=preview]').evaluate('b=>b.click()')
+ assert '集中提问' in p.locator('#synPacket').input_value()
+ assert not run('sent.some(x=>x.op==="sent")')
+ p.locator('[data-syn=sent]').evaluate('b=>b.click()')
+ assert run('sent.at(-1).op')=='sent'
  for width in [320,468]:
   assert run("""width=>{const root=document.createElement('section');root.style.cssText='position:absolute;left:0;top:0;width:'+width+'px';document.body.append(root);
    HelixBlocks.renderSurface(root,{title:'考前复习',blocks:['summary','checklist','resources','compare','choice','keypoints','status'].map(kind=>({kind,heading:'本节重点',body:'复习与自测',items:[{id:'1',text:'复述要点'}],resources:[{title:'课程资料'}],columns:[{title:'甲',points:['左']},{title:'乙',points:['右']}],options:[{label:'自己复述'}],points:['机制']}))},{});

@@ -1,7 +1,7 @@
 name: Helix preview
 on:
   push:
-    branches: [helix-v022-preview]
+    branches: [helix-v023-alpha]
 permissions:
   contents: read
 jobs:
@@ -31,6 +31,6 @@ jobs:
           path: cards.png
       - uses: actions/upload-artifact@v4
         with:
-          name: Helix-v0.22-preview-win-x64
+          name: Helix-v0.23-alpha-win-x64
           path: dist/
 

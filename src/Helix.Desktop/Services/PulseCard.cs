@@ -63,7 +63,7 @@ public sealed partial class HelixAppController
         header.Children.Add(heading);
         W.DockPanel.SetDock(header,W.Dock.Top);dock.Children.Add(header);
         body=new W.StackPanel();
-        scroll=new W.ScrollViewer{Content=body,VerticalScrollBarVisibility=W.ScrollBarVisibility.Auto};
+        scroll=new W.ScrollViewer{Content=body,VerticalScrollBarVisibility=W.ScrollBarVisibility.Hidden};
         dock.Children.Add(scroll);
         card.Content=new W.Border {Child=dock,CornerRadius=new CornerRadius(21),BorderThickness=new Thickness(1.4),
             BorderBrush=new M.LinearGradientBrush(M.Color.FromRgb(93,239,210),M.Color.FromRgb(170,143,255),60),
@@ -131,14 +131,22 @@ public sealed partial class HelixAppController
         if(hint.Length>0)return;
         var matter=State.Matters.FirstOrDefault(m=>m.Id==State.ActiveMatterId);
         Add(Label(surface?.Title ?? matter?.Title ?? "当前任务","#C9B7FF",17));
+        if(surface!=null && tasks?.Count>0){
+            Row(Btn("整体完成",()=>CompleteList(surface.Id)));
+            Add(Label($"已勾选 {tasks.Count(t=>t.Done)} / {tasks.Count}  ·  未勾选项会保留","#9DB4CB",12));
+        }
         if(surface!=null)foreach(var block in surface.Blocks){
             if(block.Heading.Length>0)Add(Label(block.Heading,"#98DCD8"));
             if(block.Body.Length>0)Add(Label(block.Body));
             foreach(var point in block.Points)Add(Label("· "+point));
             foreach(var item in block.Items){
-                var check=new W.CheckBox{IsChecked=item.Done,Content=Label(item.Text,item.Done?"#83F5DB":"#E5E8FF"),Margin=new Thickness(4)};
-                check.Click+=(_,_)=>{if(State.ActiveFocusSurface!=surface)return;item.Done=check.IsChecked==true;
-                    surface.UpdatedAtUtc=DateTimeOffset.UtcNow;SaveState();BroadcastState();};
+                var check=Btn("",()=>{if(State.ActiveFocusSurface!=surface)return;item.Done=!item.Done;
+                    surface.UpdatedAtUtc=DateTimeOffset.UtcNow;SaveState();BroadcastState();});
+                var line=new W.DockPanel();
+                line.Children.Add(Label(item.Done?"✓":"○",item.Done?"#83F5DB":"#BAACFC",15));
+                line.Children.Add(Label(item.Text,item.Done?"#94AEBC":"#E5E8FF"));
+                check.Content=line;check.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                System.Windows.Automation.AutomationProperties.SetName(check,(item.Done?"已完成 ":"待完成 ")+item.Text);
                 Add(check);
             }
             foreach(var res in block.Resources)Add(Label(res.Title+"  "+res.Reason));

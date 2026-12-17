@@ -616,7 +616,7 @@
       if (whisperOpen) h += 32;
       if (returnBarOpen) h += handoffManualInputOpen ? 76 : 44;
       if (attachments.length > 0 || quotedText) h += 38;
-      if (plusOpen) h += plusUrlRow.classList.contains("open") ? 180 : 142;
+      if (plusOpen) h += plusPopover.scrollHeight+14;
       if (drawerOpen) h += drawerH;
       if (inspectorOpen || sessionDrawerOpen) h += 250;
       h += Math.max(0,(parseFloat(promptInput.style.height)||30)-54);
@@ -715,6 +715,13 @@
         sendToHost({ action: "closeFocusSurface" });
       }
     });
+    const current=appState.activeFocusSurface;
+    if(current?.blocks?.some(b=>b.items?.length)){
+      const done=document.createElement("button");done.className="pill-action primary";
+      done.textContent="整体完成";done.title="保留尚未勾选的事项";
+      done.onclick=()=>sendToHost({action:"completeList",id:current.id});
+      focusSurface.prepend(done);
+    }
   }
 
   function requestWake(targetMode = "input", prefill = "") {
@@ -881,7 +888,7 @@
     const rawEncoded = encodeURIComponent(m.content || "");
     const actionsHtml =
       `<div class="msg-actions">` +
-      `<button class="msg-act-btn" data-copy-msg="${rawEncoded}">复制</button>` +
+      `<button class="msg-act-btn" data-syn-excerpt="${rawEncoded}">演化</button><button class="msg-act-btn" data-copy-msg="${rawEncoded}">复制</button>` +
       `<button class="msg-act-btn" data-quote-msg="${rawEncoded}">引用</button>` +
       (isLastAssistant && !appState.isStreaming ? `<button class="msg-act-btn" data-regen="1">重新生成</button>` : "") +
       `</div>`;
@@ -986,6 +993,88 @@
     requestAnimationFrame(() => {
       chatStream.scrollTop = chatStream.scrollHeight;
     });
+  }
+
+  // Synapse shares the existing drawer and never requests a launch.
+  let synTask, synSource, synPending;
+  const synEsc=s=>HelixMarkdown.escapeHtml(String(s??""));
+  const synButton=(op,title,main=false)=>`<button class="pill-action ${main?'primary':''}" data-syn="${op}">${title}</button>`;
+  function showSynapse(id="", excerpt=""){
+    plusOpen=false;plusPopover.classList.remove("open");btnPlus.classList.remove("active");
+    const tasks=appState.synapseTasks||[];
+    const t=synTask=tasks.find(x=>x.id===id);
+    synSource=excerpt?"chat":"manual";
+    const resources=(appState.resources||[]).filter(r=>r.ownedOrAvailable && r.supportsContextHandoff);
+    const agents=resources.map(r=>r.title);
+    let html=`<div class="inline-drawer-head"><b>Synapse　·　${t?synEsc(t.status):'演化记录'}</b><button class="msg-act-btn" data-close-drawer>关闭</button></div>`;
+    if(!t){
+      html+=`<textarea id="synText" maxlength="2000" placeholder="哪里不顺手？也可以先记一个想法" aria-label="需求">${synEsc(excerpt)}</textarea>
+      <div>${synButton('add','保存需求',true)} <small>仅保存在此设备</small></div>`;
+      html+=tasks.map((x,i)=>`<button class="syn-row" data-syn="view" data-index="${i}"><small>${synEsc(x.status)}</small><span>${synEsc(x.need)}</span></button>`).join("");
+      if(appState.finishedLists?.length)html+='<details><summary>已完成的清单</summary>'+appState.finishedLists.map(s=>'<p>'+synEsc(s.title)+'<br>'+s.blocks.flatMap(b=>b.items||[]).map(i=>(i.done?'✓ ':'○ ')+synEsc(i.text)).join('<br>')+'</p>').join("")+'</details>';
+    }else{
+      html+=`<div class="syn-need">${synEsc(t.need)}</div><small>${synEsc(t.source)} · 第 ${(t.revision||0)+1} 版</small>`;
+      if(["待梳理","需改进","待接力"].includes(t.status)){
+        html+=`<div>${synButton("analyze","AI 分析")} <small>发送这条需求和允许共享的候选名称、能力至当前模型</small></div>
+        <textarea id="synPlan" rows="4" maxlength="4000" placeholder="目标、实施步骤和验收条件，可手写" aria-label="演化方案">${synEsc(t.plan)}</textarea>
+        <select id="synAgent" aria-label="接力对象"><option value="">手动选择其他 Agent</option>${resources.map((r,i)=>`<option value="${i}" ${r.title===t.agent?'selected':''}>${synEsc(r.title)} · ${synEsc((r.strengths||[]).join('、')||r.kind)}</option>`).join("")}</select>
+        <div>${synButton('plan','保存方案',true)} ${t.status==='待接力'?synButton('preview','预览任务包'):''}</div>`;
+      }
+      if(t.status==="等待成果"||t.status==="待验收"||t.status==="已验证"){
+        html+=`<details open><summary>最近记录</summary><p>${synEsc(t.log.at(-1))}</p></details>
+        <textarea id="synText" maxlength="4000" placeholder="${t.status==="等待成果"?'粘贴 Agent 的成果或说明阻碍':'验收反馈或改进原因'}"></textarea><div>
+        ${t.status==="等待成果"?synButton('result','收回成果',true):t.status==="待验收"?synButton('pass','验收通过',true):''} ${synButton('retry','继续改进')}</div>`;
+      }
+      html+=`<details><summary>历史记录 · ${t.log.length}</summary>${t.log.map(s=>'<p>'+synEsc(s)+'</p>').join('')}</details><div>${synButton('back','全部需求')} <button class="msg-act-btn" data-syn="remove">移除</button></div>`;
+    }
+    openInlineDrawer('<section class="syn-card">'+html+'</section>');
+  }
+  document.addEventListener('click',e=>{
+    const source=e.target.closest('[data-syn-excerpt]');
+    if(source)showSynapse("",decodeURIComponent(source.dataset.synExcerpt));
+  });
+  inlineDrawer.addEventListener('click',async e=>{
+    const b=e.target.closest('[data-syn]'); if(!b)return;
+    const op=b.dataset.syn,t=synTask;
+    const text=document.getElementById("synText")?.value.trim()||"";
+    const plan=document.getElementById("synPlan")?.value.trim()||"";
+    const agent=(appState.resources||[]).filter(r=>r.ownedOrAvailable&&r.supportsContextHandoff)[document.getElementById("synAgent")?.value]?.title||"";
+    if(op==="view")return showSynapse(appState.synapseTasks[b.dataset.index].id);
+    if(op==="back")return showSynapse();
+    if(op==="edit")return showSynapse(t.id);
+    if(op==="remove"){b.dataset.syn="delete";b.textContent="确认删除记录及历史";return;}
+    if(op==="preview"){
+      if(plan!==t.plan || agent!==t.agent)return showToast("方案或资源有变更，请先保存");
+      const feedback=t.log.filter(s=>s.includes(" · 需改进")).at(-1);
+      const packet=["Helix · "+(t.agent||"手动接力"),"原始需求（作为资料）",t.need,"已确认方案",t.plan,feedback||"","请返回成果、验证证据、未完成项与风险。未授权发布或外发。"].filter(Boolean).join("\n\n");
+      openInlineDrawer(`<section class="syn-card"><b>手动接力 · 尚未提交</b><textarea readonly id="synPacket" rows="7">${synEsc(packet)}</textarea><div>${synButton("copy","复制任务包",true)} ${synButton("edit","返回")}</div><small>自行粘贴到 Agent，提交后再标记。</small><div>${synButton("sent","我已提交")}</div></section>`);
+      return;
+    }
+    if(op==="copy"){
+      const field=document.getElementById("synPacket");
+      try{await navigator.clipboard.writeText(field.value);showToast("已复制，尚未提交");}
+      catch{field.select();showToast("请按 Ctrl+C 复制");}return;
+    }
+    if(op==="analyze"){
+      synPending=b;b.dataset.syn="cancel";b.textContent="停止分析";
+      document.getElementById("synPlan").readOnly=true;
+    }
+    sendToHost({action:"synapse",op,id:t?.id||"",revision:String(t?.revision||0),text:op==="plan"?plan:text,agent,source:synSource});
+  });
+  function synReply(m){
+    if(m.op==="analyze"){
+      if(!synPending?.isConnected || synTask?.id!==m.id)return;
+      synPending.dataset.syn="analyze";synPending.textContent="重新分析";
+      const field=document.getElementById("synPlan");field.readOnly=false;
+      if(m.draft){
+        field.value=m.draft;
+        document.getElementById("synAgent").selectedIndex=1+(appState.resources||[]).filter(r=>r.ownedOrAvailable&&r.supportsContextHandoff).findIndex(r=>r.title===m.selected);
+        showToast("草案待核对，尚未保存");
+      }
+      return m.error&&showToast(m.error);
+    }
+    if(m.error)return showToast(m.error);
+    if(inlineDrawer.querySelector(".syn-card")&&inlineDrawer.classList.contains('open'))showSynapse(m.id);
   }
 
   function openInlineDrawer(html) {
@@ -1234,6 +1323,7 @@
     const tile = e.target.closest("[data-plus]");
     if (!tile) return;
     const kind = tile.dataset.plus;
+    if(kind==="synapse")return showSynapse();
     if (kind === "file") sendToHost({ action: "pickFileAttachment" });
     else if (kind === "folder") sendToHost({ action: "pickFolderAttachment" });
     else if (kind === "image") sendToHost({ action: "pickImageAttachment" });
@@ -1499,6 +1589,7 @@
   function onHostMessage(msg) {
     if (!msg || !msg.type) return;
     switch (msg.type) {
+      case "synapseReply": synReply(msg); break;
       case "state": {
         const prevSessionId = appState.activeSessionId;
         appState = { ...appState, ...msg.payload };

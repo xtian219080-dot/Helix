@@ -18,6 +18,18 @@ using Helix.Core.Storage;
 int passed = 0;
 int failed = 0;
 
+
+{
+    var task=new SynapseTask {Need="我不要打开 Antigravity"};
+    Assert(!task.Change("sent","","")&&!task.Change("pass","",""),"Cannot skip review");
+    Assert(task.Change("plan","保留否定约束","Codex")&&task.Status=="待接力","Plan does not dispatch");
+    Assert(task.Change("sent","","")&&!task.Change("sent","",""),"Manual submission once");
+    Assert(task.Change("result","初稿","")&&task.Change("retry","重测",""),"Collect and reopen");
+    Assert(task.Change("plan","再测","")&&task.Change("sent","","")&&task.Change("result","证据","")&&task.Change("pass","",""),"Verified after revision");
+    var restored=JsonSerializer.Deserialize<HelixState>(JsonSerializer.Serialize(new HelixState{SynapseTasks=[task]},HelixStore.JsonOptions),HelixStore.JsonOptions);
+    Assert(restored!.SynapseTasks.Single().Log.Count==8,"Synapse history round trip");
+}
+
 void Assert(bool condition, string name)
 {
     if (condition)

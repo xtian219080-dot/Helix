@@ -10,7 +10,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>Helix</AssemblyName>
     <RootNamespace>Helix.Desktop</RootNamespace>
-    <Version>0.22.0-preview</Version>
+    <Version>0.23.0-alpha</Version>
     <ApplicationIcon>Assets\helix.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
