@@ -693,7 +693,7 @@
       const runs = state.recentActionRuns || [];
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>关于 Helix ${state.version ? "v"+esc(state.version) : ""}</h2>
+          <h2>关于 Helix · 绞月 ${state.version ? "v"+esc(state.version) : ""}</h2>
           <p>当前运行版本由桌面程序提供。</p>
         </div>
         <div class="card">

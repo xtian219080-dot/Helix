@@ -12,34 +12,36 @@ public sealed partial class HelixAppController
     private bool CanDock()=>GateWindow!=null&&!queued&&pendingBatch==null&&kind==""&&State.ActiveFocusSurface!=null;
     private void AttachDock(W.DockPanel header,Window w){
         Point? origin=null;
-        bool near=false;
+        bool near=false,moved=false;
         var bounds=SystemParameters.WorkArea;
         header.MouseLeftButtonDown+=(_,e)=>{
-            if(e.ClickCount==2){if(CanDock())Absorb(w);else FoldCard();return;}
-            origin=e.GetPosition(w);header.CaptureMouse();e.Handled=true;
+            if(e.ClickCount==2){if(!folded)FoldCard();return;}
+            moved=false;origin=e.GetPosition(w);header.CaptureMouse();e.Handled=true;
         };
         header.MouseMove+=(_,e)=>{
             if(origin==null||!header.IsMouseCaptured)return;
             var pos=e.GetPosition(w);
+            if(!moved&&(pos-origin.Value).Length<4)return;
+            moved=true;
             var x=w.Left+pos.X;var y=w.Top+pos.Y;
             w.Left=Math.Max(bounds.Left,Math.Min(bounds.Right-w.ActualWidth,x-origin.Value.X));
             w.Top=Math.Max(bounds.Top,Math.Min(bounds.Bottom-48,y-origin.Value.Y));
             bool incoming=CanDock()&&(new Point(x,y)-GateWindow!.PulseCenter).Length<78;
             if(near!=incoming){
                 near=incoming;w.Opacity=near?.78:1;
-                if(heading!=null)heading.Text=near?"松手收纳":"HELIX    /    PULSE";
+                if(near&&heading!=null)heading.Text="松手收纳";else CardCaption();
                 GateWindow?.PostToWeb(new{type="dockMotion",near});
             }
         };
         header.MouseLeftButtonUp+=(_,e)=>{
             if(origin==null)return;
             bool dock=near&&CanDock();header.ReleaseMouseCapture();
-            if(dock)Absorb(w);
+            if(dock)Absorb(w);else if(!moved&&folded)FoldCard();
         };
         header.LostMouseCapture+=(_,_)=>{
             origin=null;near=false;w.Opacity=1;
             GateWindow?.PostToWeb(new{type="dockMotion",near=false});
-            if(heading!=null)heading.Text="HELIX    /    PULSE";
+            CardCaption();
         };
     }
     private void Absorb(Window w){

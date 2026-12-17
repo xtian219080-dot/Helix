@@ -448,8 +448,8 @@
     }
   }
   focusSurface.addEventListener("pointerdown",e=>{
-    const head=e.target.closest(".hx-surface-head");
-    if(!head||e.target.closest("button")||e.button!==0||startPin)return;
+    const head=e.target.closest(".hx-surface-head")|| (e.target.matches(".hx-surface, .hx-block")?e.target:null);
+    if(!head||e.target.closest("button,a,input,textarea,select,[contenteditable]")||e.button!==0||startPin)return;
     const el=head.closest(".hx-surface"),r=el.getBoundingClientRect();
     startPin={el,x:e.clientX,y:e.clientY,ratio:Math.max(.1,Math.min(.9,(e.clientX-r.left)/r.width)),time:performance.now(),pointer:e.pointerId};
     focusSurface.setPointerCapture(e.pointerId);
@@ -458,17 +458,20 @@
     const p=startPin;if(!p||p.pointer!==e.pointerId)return;
     const x=e.clientX-p.x,y=e.clientY-p.y,d=Math.hypot(x,y);
     if(d<5&&!p.moving)return;
-    if(!p.moving)sendToHost({action:"startTear",anchor:p.ratio});
+    if(!p.moving){
+      sendToHost({action:"startTear",anchor:p.ratio});
+      if(motionOK())p.el.animate([{filter:"brightness(1)"},{filter:"brightness(1.14)"}],{duration:110});
+    }
     p.moving=true;
     const speed=d/Math.max(20,performance.now()-p.time);
     p.release=d>=(speed>.85?46:72);
     stretch=Math.min(1,d/95);
     focusSurface.classList.add("tethered");
     p.el.style.willChange="transform";
-    p.el.style.transform=`translate3d(${x}px,${y}px,0) rotate(${motionOK()?Math.max(-2.6,Math.min(2.6,x*.025)):0}deg)`;
+    if(!p.native)p.el.style.transform=`translate3d(${x}px,${y}px,0) rotate(${motionOK()?Math.max(-2.6,Math.min(2.6,x*.025)):0}deg)`;
     if(!motionOK())return;
     const a=dnaAnchor.getBoundingClientRect(),r=p.el.getBoundingClientRect();
-    const ax=a.left+a.width/2,ay=a.top+a.height/2,bx=r.left+24,by=r.bottom-3;
+    const ax=a.left+a.width/2,ay=a.top+a.height/2,bx=p.native?e.clientX:r.left+24,by=p.native?e.clientY:r.bottom-3;
     threads.style.opacity=p.release?".42":".83";
     [...threads.children].forEach((line,i)=>{
       const k=i?1:-1;
@@ -656,7 +659,7 @@
     const returnBarOpen = handoffReturnBar && handoffReturnBar.classList.contains("visible");
     const drawerOpen = inlineDrawer.classList.contains("open");
     const maxStageH = Math.max(400, (stageBackdrop.clientHeight || 620) - STAGE_PAD_BOTTOM - 16);
-    const drawerH = drawerOpen ? Math.min(380, Math.max(116, (inlineDrawer.scrollHeight || 140) + 24)) : 0;
+    const drawerH = drawerOpen && inlineDrawer.dataset.shape ? 62 : drawerOpen ? Math.min(380, Math.max(116, (inlineDrawer.scrollHeight || 140) + 24)) : 0;
     if (mode === "input") {
       let h = 80;
       if (whisperOpen) h += 32;
@@ -1091,35 +1094,74 @@
     const active=tasks.map((t,i)=>({t,i})).filter(({t})=>!["已验证","已取消"].includes(t.status))
       .sort((a,b)=>Number(b.t.status==="执行中")-Number(a.t.status==="执行中")).slice(0,4);
     if(!active.length)return "";
-    return `<div class="orbit" aria-label="活动任务"><svg viewBox="0 0 320 94" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fib"><stop stop-color="#68ead7"/><stop offset="1" stop-color="#b3a0fc"/></linearGradient></defs>
-    <g fill="none" stroke="url(#fib)"><path stroke-width="3" d="M13 10 C57 33 0 56 35 84 M35 10 C0 33 57 56 13 84"/>
-    ${active.map((_,j)=>`<path opacity=".6" d="M24 47 Q43 47 53 ${(j+.5)*94/active.length} H76"/>`).join("")}</g></svg>
+    return `<div class="orbit" aria-label="活动任务">
     ${active.map(({t,i})=>`<button data-syn="view" data-task-id="${synEsc(t.id)}"><i></i><small>${synEsc(t.status)}</small><span>${synEsc(t.need)}</span></button>`).join("")}</div>`;
   }
+  const strandMark=`<svg class="moon" width="20" height="30" viewBox="0 0 20 30" fill="none" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path stroke="#79eed8" d="M4 2C4 10 16 9 16 15S4 21 4 28"/><path stroke="#c2a9ff" d="M16 2C16 10 4 9 4 15S16 21 16 28"/></svg>`;
+  let synOffset=0,ideaDraft="";
+  function rememberIdea(){
+    if(!synTask && inlineDrawer.querySelector(".syn-card #synText"))ideaDraft=document.getElementById("synText").value;
+  }
+  function drawerMorph(from,closing=false){
+    updateTargetHeight();
+    if(!motionOK())return;
+    const h=inlineDrawer.getBoundingClientRect().height;
+    const base={clipPath:"inset(0 round 17px)",opacity:1};
+    const small={clipPath:"inset(84% 76% 0 0 round 22px)",opacity:0};
+    const frames=closing?[base,small]:[from?{clipPath:"inset("+Math.max(0,h-from)+"px 0 0 round 18px)",opacity:.52}:small,base];
+    return inlineDrawer.animate(frames,{duration:closing?160:225,easing:"cubic-bezier(.22,.76,.25,1)"});
+  }
+  function compactSyn(level){
+    const section=inlineDrawer.querySelector(".syn-card");
+    if(!section)return;
+    const h=inlineDrawer.offsetHeight;
+    if(!inlineDrawer.dataset.shape)synOffset=inlineDrawer.scrollTop;
+    inlineDrawer.querySelector(".moon-chip")?.remove();
+    delete inlineDrawer.dataset.shape;
+    if(level){
+      inlineDrawer.dataset.shape=level;
+      const name=synTask?.need||section.querySelector("#synText")?.value||"Synapse";
+      const status=synTask?.status||"草稿";
+      inlineDrawer.insertAdjacentHTML("beforeend",`<div class="moon-chip"><button data-shape="" title="${synEsc(name)} · ${synEsc(status)} · 展开">${strandMark}<span>${synEsc(name)}</span><small>${synEsc(status)}</small></button><button data-shape="tiny" title="仅显示双螺旋">◌</button></div>`);
+      inlineDrawer.scrollTop=0;
+    }else inlineDrawer.scrollTop=synOffset;
+    drawerMorph(h);
+  }
+  inlineDrawer.addEventListener("click",e=>{
+    const ctl=e.target.closest("[data-shape]");
+    if(ctl)compactSyn(ctl.dataset.shape);
+  });
+  inlineDrawer.addEventListener("keydown",e=>{
+    if(e.key==="Escape"&&!e.isComposing&&inlineDrawer.querySelector(".syn-card")){
+      e.stopPropagation();e.preventDefault();compactSyn(inlineDrawer.dataset.shape?"":"pill");
+    }
+  });
   function showSynapse(id="", excerpt=""){
     plusOpen=false;plusPopover.classList.remove("open");btnPlus.classList.remove("active");
     const tasks=appState.synapseTasks||[];
     if(!id&&!excerpt&&tasks.some(t=>t.status==="待验收"))recoil=.5;
+    rememberIdea();
     const t=synTask=tasks.find(x=>x.id===id);
     synSource=excerpt?"chat":"manual";
     const resources=(appState.resources||[]).filter(r=>r.ownedOrAvailable && r.supportsContextHandoff);
     const agents=resources.map(r=>r.title);
-    let html=`<div class="inline-drawer-head"><b>Synapse　·　${t?synEsc(t.status):'演化记录'}</b><button class="msg-act-btn" data-close-drawer>关闭</button></div>`;
+    let html=`<div class="inline-drawer-head">${strandMark}<b>Synapse</b><small>${t?synEsc(t.status):'想法与任务'}</small><button class="msg-act-btn" data-shape="pill" title="折叠">⌄</button><button class="msg-act-btn" data-close-drawer title="返回对话">×</button></div>`;
     if(!t){
-      html+=taskOrbit(tasks)+relaySettings()+`<textarea id="synText" maxlength="2000" placeholder="哪里不顺手？也可以先记一个想法" aria-label="需求">${synEsc(excerpt)}</textarea>
-      <div>${synButton('add','保存需求',true)} <small>仅保存在此设备</small></div>
+      html+=`<textarea id="synText" rows="2" maxlength="2000" placeholder="想做什么？也可以记下不顺手的地方" aria-label="需求">${synEsc(excerpt||ideaDraft)}</textarea>
+      <div>${synButton('prepare','准备接力',true)}${synButton('add','仅记录')}<small>保存在本机，尚未发送</small></div>`+taskOrbit(tasks)+
+      `<details><summary>整理想法</summary>
       ${appState.hasApiKey?'<div>'+synButton('extract','AI 归纳并排序')+'<small>仅发送输入框内容至当前模型</small></div><div id="synCandidates"></div>':''}
-      ${!excerpt&&appState.messages?.some(m=>m.role==='user')?'<div>'+synButton('recent','摘录最近 5 条发言')+' <small>可编辑后保存</small></div>':''}`;
+      ${!excerpt&&appState.messages?.some(m=>m.role==='user')?'<div>'+synButton('recent','摘录最近 5 条发言')+' <small>可编辑后保存</small></div>':'<small>可在设置中配置模型，或从对话中摘录想法。</small>'}</details>`+relaySettings();
       html+=(tasks.length?"<details><summary>全部记录 · "+tasks.length+"</summary>":"")+tasks.map((x,i)=>`<button class="syn-row" data-syn="view" data-task-id="${synEsc(x.id)}"><small>${synEsc(x.status)}</small><span>${synEsc(x.need)}</span></button>`).join("");
       if(tasks.length)html+="</details>";
       if(appState.finishedLists?.length)html+='<details><summary>已完成的清单</summary>'+appState.finishedLists.map(s=>'<p>'+synEsc(s.title)+'<br>'+s.blocks.flatMap(b=>b.items||[]).map(i=>(i.done?'✓ ':'○ ')+synEsc(i.text)).join('<br>')+'</p>').join("")+'</details>';
     }else{
       html+=`<div class="syn-need">${synEsc(t.need)}</div><small>${synEsc(t.source)} · 第 ${(t.revision||0)+1} 版</small>`;
       if(["待梳理","需改进","待接力"].includes(t.status)){
-        html+=`<div>${synButton("direct","直接接力",true)}${synButton("analyze","AI 分析")} <small>发送这条需求和允许共享的候选名称、能力至当前模型</small></div>
+        html+=`<div>${synButton("direct","准备接力",true)}</div><details><summary>调整方案与工具</summary><div>${synButton("analyze","AI 分析")} <small>发送这条需求和允许共享的候选名称、能力至当前模型</small></div>
         <small id="planHint" role="status"></small><textarea id="synPlan" rows="4" maxlength="4000" placeholder="目标、实施步骤和验收条件，可手写" aria-label="演化方案">${synEsc(t.plan)}</textarea>
         <select id="synAgent" aria-label="接力对象"><option value="">手动选择其他 Agent</option>${resources.map((r,i)=>`<option value="${i}" ${r.title===t.agent?'selected':''}>${synEsc(r.title)} · ${synEsc((r.strengths||[]).join('、')||r.kind)}</option>`).join("")}</select>
-        <div>${synButton('plan','保存方案',true)} ${t.status==='待接力'?synButton('preview','预览任务包'):''}</div>`;
+        <div>${synButton('plan','保存方案')} ${t.status==='待接力'?synButton('preview','预览任务包'):''}</div></details>`;
       }
       if(t.status==="执行中")html+=`<p>已请求执行，正在等待回复。停止本地进程不能撤销已发生的外部操作。</p><div>${synButton("abort","请求停止")}</div>`;
       if(t.status==="待接力")html+=`<div>${synButton("hold","暂缓接力")}</div>`;
@@ -1151,6 +1193,10 @@
     const text=document.getElementById("synText")?.value.trim()||"";
     const plan=document.getElementById("synPlan")?.value.trim()||"";
     const agent=(appState.resources||[]).filter(r=>r.ownedOrAvailable&&r.supportsContextHandoff)[document.getElementById("synAgent")?.value]?.title||"";
+    if(op==="prepare"){
+      if(!text)return showToast("先写下一句话");
+      sendToHost({action:"synapse",op:"quick",text});return;
+    }
     if(op==="extract"){
       if(!text)return showToast("请先填写或摘录发言");
       extraction=b;b.dataset.syn="cancel";b.textContent="取消归纳";
@@ -1191,11 +1237,16 @@
   function openPacket(t){
       const feedback=t.log.filter(s=>s.includes(" · 需改进")).at(-1);
       const packet=t.packet||["Helix · "+(t.agent||"手动接力"),"原始需求（作为资料）",t.need,"已确认方案",t.plan,feedback||"","请返回成果、验证证据、未完成项与风险。未授权发布或外发。"].filter(Boolean).join("\n\n");
-      openInlineDrawer(`<section class="syn-card"><b>确认接力 · 尚未提交</b><small>${synEsc(appState.agentExe||"未绑定本地 Agent")}　<button class="msg-act-btn" data-open-tab="resources">资源与 Agent</button></small><textarea readonly id="synPacket" rows="7">${synEsc(packet)}</textarea><div>${synButton("copy","复制任务包",true)} ${synButton("edit","返回")}</div><div>${appState.agentMode==="cli"?synButton("run","Antigravity · 后台规划"):appState.agentMode==="desktop"?synButton("fill","填写桌面草稿"):""}${appState.hasApiKey?synButton("model","当前模型 · 文字生成"):""}</div>
+      openInlineDrawer(`<section class="syn-card"><div class="inline-drawer-head">${strandMark}<b>接力预览</b><small>尚未提交</small><button class="msg-act-btn" data-shape="pill" title="折叠">⌄</button><button class="msg-act-btn" data-close-drawer title="返回对话">×</button></div><small>${synEsc(appState.agentExe||"未绑定本地 Agent")}　<button class="msg-act-btn" data-open-tab="resources">资源与 Agent</button></small><textarea readonly id="synPacket" rows="7">${synEsc(packet)}</textarea><div>${synButton("copy","复制任务包",true)} ${synButton("edit","返回")}</div><div>${appState.agentMode==="cli"?synButton("run","Antigravity · 后台规划"):appState.agentMode==="desktop"?synButton("fill","填写桌面草稿"):""}${appState.hasApiKey?synButton("model","当前模型 · 文字生成"):""}</div>
       ${appState.browserExe?'<details><summary>在所选浏览器打开</summary>'+["ChatGPT","Gemini","Codex"].map(k=>setupBtn(k,k).replace("data-setup","data-web=1 data-setup")).join("")+'</details>':''}
       <small>手动接力需自行粘贴提交。标记仅作记录，不能证明云端已接收。</small><div>${synButton("sent","我已提交")}</div></section>`);
   }
   function synReply(m){
+    if(!m.error&&["quick","add"].includes(m.op)&&!synTask){
+      ideaDraft="";
+      const field=inlineDrawer.querySelector(".syn-card #synText");
+      if(field)field.value="";
+    }
     if((m.op==="quick"||m.preview)&&inlineDrawer.classList.contains("open")){
       if(m.error){showToast(m.error);return showSynapse();}
       showSynapse(m.id);
@@ -1237,17 +1288,36 @@
   }
 
   function openInlineDrawer(html) {
+    const old=inlineDrawer.offsetHeight, shape=inlineDrawer.dataset.shape;
+    drawerExit?.cancel();drawerExit=null;
+    inlineDrawer.inert=false;
+    delete inlineDrawer.dataset.shape;
     inlineDrawer.innerHTML = html;
     inlineDrawer.classList.add("open");
     inlineDrawer.scrollTop = 0;
+    if(inlineDrawer.querySelector(".syn-card")){
+      if(shape)compactSyn(shape);
+      else drawerMorph(old);
+    }
     updateTargetHeight();
     requestAnimationFrame(() => updateTargetHeight());
   }
 
+  let drawerExit;
   function closeInlineDrawer() {
-    inlineDrawer.classList.remove("open");
-    inlineDrawer.innerHTML = "";
-    updateTargetHeight();
+    rememberIdea();
+    const finish=()=>{
+      inlineDrawer.classList.remove("open");
+      inlineDrawer.innerHTML="";
+      delete inlineDrawer.dataset.shape;
+      inlineDrawer.inert=false;drawerExit=null;updateTargetHeight();
+    };
+    if(drawerExit)return;
+    if(inlineDrawer.classList.contains("open")&&inlineDrawer.querySelector(".syn-card")&&motionOK()){
+      inlineDrawer.inert=true;
+      drawerExit=drawerMorph(0,true);
+      drawerExit.onfinish=finish;
+    }else finish();
   }
 
   function submitCurrentInput(forceAi = false) {
@@ -1865,7 +1935,7 @@
         break;
 
       case "tearVisible":
-        if(startPin?.moving){startPin.native=true;startPin.el.style.opacity="0";}
+        if(startPin?.moving){startPin.native=true;startPin.el.style.opacity=".09";startPin.el.style.transform="none";}
         break;
       case "dockMotion": stretch=msg.near?1:0;if(msg.absorbed)recoil=1;break;
       case "pulseStop":

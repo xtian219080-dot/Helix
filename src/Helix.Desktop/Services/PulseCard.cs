@@ -46,20 +46,31 @@ public sealed partial class HelixAppController
         var dock=new W.DockPanel();
         var header=new W.DockPanel { Background=M.Brushes.Transparent };
         AttachDock(header,card);
-        void Tool(string t,Action f){var b=Btn(t,f);W.DockPanel.SetDock(b,W.Dock.Right);header.Children.Add(b);}
-        Tool("×",()=>{if(queued)StopBatch();else if(kind.Length>0)DismissOffer();else card?.Close();}); Tool("⇅",()=>{if(!queued)FoldCard();});
-        var dna=new W.Canvas {Width=30,Height=30,Margin=new Thickness(3)};
-        for(int i=0;i<2;i++){
-            var line=new System.Windows.Shapes.Polyline {Stroke=Ink(i==0?"#75F6DD":"#C9ABFF"),StrokeThickness=2.2};
-            for(int y=0;y<=28;y++){
-                double dx=8*Math.Sin(y*Math.PI/14);
-                line.Points.Add(new System.Windows.Point(14+(i==0?dx:-dx),y+1));
-                if(i==0 && y%4==2)dna.Children.Add(new System.Windows.Shapes.Line{X1=14-dx,X2=14+dx,Y1=y+1,Y2=y+1,Stroke=Ink("#749BAD"),StrokeThickness=1});
-            }
-            dna.Children.Add(line);
-        }
+        var tools=new W.StackPanel{Orientation=W.Orientation.Horizontal};
+        W.DockPanel.SetDock(tools,W.Dock.Right);
+        header.Children.Add(tools);
+        var fold=Btn("⌃",()=>{if(folded)MiniCard();else FoldCard();});fold.ToolTip="折叠为胶囊";
+        var close=Btn("×",()=>{if(queued)StopBatch();else if(kind.Length>0)DismissOffer();else card?.Close();});
+        close.ToolTip="关闭";tools.Children.Add(fold);tools.Children.Add(close);
+        var dna=new Strand{Width=30,Height=30,Margin=new Thickness(3),Cursor=System.Windows.Input.Cursors.Hand};
         header.Children.Add(dna);
-        heading=Label("HELIX    /    PULSE","#83F5DB",15);
+        heading=Label("HELIX    /    PULSE","#BBEFE6",13);
+        heading.TextWrapping=TextWrapping.NoWrap;
+        heading.TextTrimming=TextTrimming.CharacterEllipsis;
+        heading.VerticalAlignment=VerticalAlignment.Center;
+        badge=Label("","#C8BCFF",12);
+        badge.VerticalAlignment=VerticalAlignment.Center;
+        W.DockPanel.SetDock(badge,W.Dock.Right);header.Children.Add(badge);
+        strand=dna;foldTool=fold;closeTool=close;
+        var clock=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+        clock.Tick+=(_,_)=>{
+            if(!dna.IsVisible||!State.Config.AnimationsEnabled||!SystemParameters.ClientAreaAnimation)return;
+            dna.Advance(queued,paused,folded,header.IsMouseOver);
+        };
+        card.Closed+=(_,_)=>{clock.Stop();strand=null;badge=null;foldTool=null;closeTool=null;mini=false;};
+        clock.Start();
+        header.MouseEnter+=(_,_)=>{if(folded&&!mini&&!queued)fold.Visibility=Visibility.Visible;};
+        header.MouseLeave+=(_,_)=>{if(folded)fold.Visibility=Visibility.Collapsed;};
         header.Children.Add(heading);
         W.DockPanel.SetDock(header,W.Dock.Top);dock.Children.Add(header);
         body=new W.StackPanel();
@@ -83,38 +94,109 @@ public sealed partial class HelixAppController
             card.Left=Math.Max(area.Left,Math.Min(area.Right-card.Width,GateWindow.Left+cursor.X-card.Width*pointerFraction!.Value));
             card.Top=Math.Max(area.Top,Math.Min(area.Bottom-h,GateWindow.Top+cursor.Y-26));
         }
-        if(fromDrag)card.Owner=GateWindow;
+        if(GateWindow?.IsVisible==true)card.Owner=GateWindow;
         card.ShowActivated=false;
         card.Show();
         if(!State.Config.AnimationsEnabled||!SystemParameters.ClientAreaAnimation)return;
         var scale=new M.ScaleTransform(1,1);
-        root.RenderTransformOrigin=new System.Windows.Point(left?1:0,Math.Max(0,Math.Min(1,(center.Y-card.Top)/h)));
+        root.RenderTransformOrigin=new System.Windows.Point(fromDrag?pointerFraction!.Value:(left?1:0),fromDrag?26/h:Math.Max(0,Math.Min(1,(center.Y-card.Top)/h)));
         root.RenderTransform=scale;
         var ease=new System.Windows.Media.Animation.CubicEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseOut};
         System.Windows.Media.Animation.DoubleAnimation Tween(double from,int ms)=>new(from,1.0,TimeSpan.FromMilliseconds(ms)){EasingFunction=ease};
-        scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,Tween(fromDrag?.95:.18,245));
-        scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,Tween(fromDrag?.95:.28,225));
-        root.BeginAnimation(UIElement.OpacityProperty,Tween(fromDrag?.7:0,170));
+        scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,Tween(fromDrag?.99:.18,245));
+        scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,Tween(fromDrag?.99:.28,225));
+        root.BeginAnimation(UIElement.OpacityProperty,Tween(fromDrag?1:0,170));
 
     }
-    private void FoldCard()
+    // Lunaspira: one continuous pair of strands, even across a reversed transition.
+    private sealed class Strand:FrameworkElement
     {
-        if(card==null || scroll==null || (queued && !folded))return;
-        folded=!folded;
-        scroll.Visibility=folded?Visibility.Collapsed:Visibility.Visible;
-        var area=SystemParameters.WorkArea;
-        card.Width=folded?212:354;card.SizeToContent=SizeToContent.Height;
-        card.Left=Math.Max(area.Left,Math.Min(area.Right-card.Width,card.Left));
-        card.Top=Math.Max(area.Top,Math.Min(area.Bottom-card.ActualHeight,card.Top));
+        private double phase,spread=1;
+        private bool stopped;
+        private readonly M.Pen[] pens={new(Ink("#80F1D6"),2.35),new(Ink("#BCA6FF"),2.35)};
+        private readonly M.Pen rung=new(Ink("#6077BEBB"),1);
+        public void Advance(bool busy,bool pause,bool compact,bool hover){
+            double target=hover?1.18:compact?.84:1;
+            if(pause && stopped && Math.Abs(target-spread)<.01)return;
+            stopped=pause;spread+=(target-spread)*.22;
+            if(!pause)phase=(phase+(busy?.136:hover?.084:.025))%(Math.PI*2);
+            InvalidateVisual();
+        }
+        protected override void OnRender(M.DrawingContext dc){
+            double X(double y)=>spread*8*Math.Sin(y*Math.PI/14+phase);
+            for(int y=2;y<28;y+=4)dc.DrawLine(rung,new System.Windows.Point(15-X(y),y+1),new System.Windows.Point(15+X(y),y+1));
+            for(int i=0;i<2;i++){
+                var path=new M.StreamGeometry();
+                using(var ctx=path.Open()){
+                    double k=i==0?1:-1;
+                    ctx.BeginFigure(new System.Windows.Point(15+k*X(0),1),false,false);
+                    for(int y=1;y<=28;y++)ctx.LineTo(new System.Windows.Point(15+k*X(y),1+y),true,true);
+                }
+                path.Freeze();dc.DrawGeometry(null,pens[i],path);
+            }
+        }
+    }
+    private Strand? strand;
+    private W.TextBlock? badge;
+    private W.Button? foldTool,closeTool;
+    private bool mini;
+    private void FoldCard()=>ShapeCard(!folded,false);
+    private void MiniCard()=>ShapeCard(true,true);
+    private void ShapeCard(bool compact,bool tiny){
+        if(card==null||scroll==null||foldTool==null||closeTool==null||heading==null||badge==null)return;
+        if(queued&&compact)return;
+        var w=card;var pane=scroll;
+        double oldWidth=w.Width,oldHeight=pane.ActualHeight;
+        folded=compact;mini=tiny;
+        foldTool.Content=compact?"◌":"⌃";
+        foldTool.ToolTip=compact?"仅保留双螺旋":"折叠为胶囊";
+        foldTool.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+        closeTool.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+        heading.Visibility=badge.Visibility=tiny?Visibility.Collapsed:Visibility.Visible;
         RefreshPulseCard();
+        var area=SystemParameters.WorkArea;
+        double width=tiny?68:compact?278:354;
+        pane.BeginAnimation(FrameworkElement.MaxHeightProperty,null);
+        pane.MaxHeight=double.PositiveInfinity;
+        pane.Measure(new System.Windows.Size(322,Math.Max(1,w.MaxHeight-72)));
+        double height=compact?0:pane.DesiredSize.Height;
+        w.Left=Math.Max(area.Left,Math.Min(area.Right-width,w.Left));
+        w.Top=Math.Max(area.Top,Math.Min(area.Bottom-height-72,w.Top));
+        bool motion=State.Config.AnimationsEnabled&&SystemParameters.ClientAreaAnimation;
+        void Slide(FrameworkElement el,DependencyProperty prop,double from,double to,int ms){
+            el.BeginAnimation(prop,null);el.SetValue(prop,to);
+            if(!motion)return;
+            el.BeginAnimation(prop,new System.Windows.Media.Animation.DoubleAnimation(from,to,TimeSpan.FromMilliseconds(ms)){
+                EasingFunction=new System.Windows.Media.Animation.CubicEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseInOut},
+                FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop});
+        }
+        pane.IsHitTestVisible=!compact;pane.IsEnabled=!compact;
+        Slide(pane,UIElement.OpacityProperty,pane.Opacity,compact?0:1,compact?105:250);
+        Slide(w,FrameworkElement.WidthProperty,oldWidth,width,245);
+        Slide(pane,FrameworkElement.MaxHeightProperty,oldHeight,height,245);
+        if(!compact)pane.MaxHeight=double.PositiveInfinity;
+    }
+    private void CardCaption(){
+        if(heading==null||badge==null||strand==null||foldTool==null)return;
+        var focus=State.ActiveFocusSurface;
+        var items=focus?.Blocks.SelectMany(b=>b.Items).ToList();
+        string title=kind!=""&&hint!=""?hint:focus?.Title??"当前任务";
+        string status=queued?(paused?"已暂停":"执行中"):items?.Count>0?$"{items.Count(i=>i.Done)}/{items.Count}":"";
+        heading.Text=folded?title:"HELIX   /   PULSE";
+        badge.Text=status;
+        strand.ToolTip=title+"  "+status+(folded?" · 单击展开":" · 双击折叠");
+        heading.ToolTip=title;
+        foldTool.IsEnabled=!queued;
+        if(closeTool!=null)closeTool.ToolTip=queued?"终止执行":"关闭";
     }
     private void RefreshPulseCard()
     {
         if(card==null || body==null || heading==null || !card.Dispatcher.CheckAccess())return;
         var surface=State.ActiveFocusSurface;
         var tasks=surface?.Blocks.SelectMany(b=>b.Items).ToList();
-        heading.Text=folded ? ""+(tasks?.Count>0 ? $"{tasks.Count(x=>x.Done)} / {tasks.Count}" : "Pulse") : "HELIX    /    PULSE";
-        if(folded){if(queued)heading.Text=paused?"已暂停":"执行中";return;}
+        if(queued&&folded){ShapeCard(false,false);return;}
+        CardCaption();
+        if(folded)return;
         bool typing=query.IsKeyboardFocused;
         int caret=query.CaretIndex;
         body.Children.Clear();

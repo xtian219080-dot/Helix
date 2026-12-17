@@ -22,7 +22,7 @@ class PulseHarness {
    Window card=(Window)Get("card");
    card.UpdateLayout();
    Require(card.IsVisible && card.ActualHeight>=90,"Native card not visible");
-   Call("FoldCard");Require((bool)Get("folded"),"Fold failed");Call("FoldCard");
+   Call("FoldCard");Require((bool)Get("folded"),"Fold failed");Call("MiniCard");Require((bool)Get("mini"),"Mini failed");Call("FoldCard");Require(!(bool)Get("mini") && !(bool)Get("folded"),"Restore failed");
    Call("DismissOffer");
    dynamic state=controller.GetProperty("State").GetValue(app,null);
    var model=state.GetType().Assembly;

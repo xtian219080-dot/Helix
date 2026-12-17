@@ -95,6 +95,12 @@ with sync_playwright() as w:
  assert p.locator('#focusSurface .hx-check-item').count()==1
  run("""document.querySelector('[data-plus=synapse]').click()""")
  p.locator('#synText').fill('减少打断')
+ p.wait_for_timeout(450)
+ p.locator("#inlineDrawer").screenshot(path="synapse.png")
+ p.locator("[data-shape=pill]").click()
+ p.locator(".moon-chip [data-shape=tiny]").click()
+ p.locator(".moon-chip button").first.click()
+ assert p.locator("#synText").input_value()=="减少打断"
  p.locator('[data-syn=add]').evaluate('b=>b.click()')
  assert run('sent.at(-1).text')=='减少打断'
  state(synapseTasks=[dict(id='s1',need='减少打断',source='主动记录',status='待接力',log=[],plan='集中提问',agent='',revision=1)])
@@ -140,8 +146,8 @@ with sync_playwright() as w:
  assert p.locator('[data-relay=desktop]').count()==1
  p.locator('[data-relay=browser]').click()
  assert run("sent.some(m=>m.action==='relaySetup'&&m.op==='browser')")
- state(version="0.30.0-beta.3")
- assert p.locator('.version-pill').inner_text()=="v0.30.0-beta.3"
+ state(version="0.30.0-beta.4")
+ assert p.locator('.version-pill').inner_text()=="v0.30.0-beta.4"
  state(savedAgents=[dict(id="a",path="Agent.exe",mode="desktop",active=False)])
  p.locator('[data-relay=activate]').click()
  assert run("sent.some(m=>m.op==='activate'&&m.id==='a')")

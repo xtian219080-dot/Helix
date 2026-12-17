@@ -1151,3 +1151,34 @@
   flex:0 0 auto; max-width:100%; box-sizing:border-box;
   white-space:normal; word-break:normal; overflow-wrap:anywhere;
 }
+
+/* Lunaspira */
+.inline-drawer.open:has(.syn-card){animation:none;border:0;padding:12px 15px;background:linear-gradient(135deg,#1e3244,#192337 47%,#22243d);box-shadow:inset 0 1px #88e6d961,inset 0 -1px #c4abff55}
+.syn-card{padding:0;gap:11px;font-size:13px}
+.syn-card:before{display:none}
+.syn-card .inline-drawer-head{display:flex;align-items:center;gap:10px;flex-wrap:nowrap!important}
+.syn-card .inline-drawer-head b{font-size:15px;color:#e3fff9;cursor:default}
+.syn-card .inline-drawer-head small{margin-right:auto}
+.syn-card .inline-drawer-head button{font-size:18px;padding:2px 6px}
+.syn-card textarea{resize:vertical;min-height:60px;padding:11px 13px;border:1px solid #9cccca26;border-radius:14px;background:#0e172791;font:inherit;line-height:1.6}
+.syn-card textarea::placeholder{color:#aab8cc}
+.syn-card details{border-top:1px solid #b1c6ed19;padding-top:5px}
+.syn-card summary{color:#b9cde1;font-size:12px}
+.syn-card .orbit{min-height:0;padding:0;background:#91cce308;border-radius:12px}
+.syn-card .orbit button{min-width:0;min-height:40px;padding:8px 12px;border-radius:10px}
+.syn-card .orbit button span{order:1;flex:1;min-width:0}
+.syn-card .orbit button small{order:2;color:#a0e8dc}
+.syn-card .syn-need{font-size:16px;line-height:1.55}
+.moon{flex:none}
+.moon path{transform-origin:center;transform-box:view-box;animation:moonTwine 4.5s ease-in-out infinite}
+@keyframes moonTwine{0%,100%{transform:scaleX(1)}50%{transform:scaleX(-1)}}
+.moon path+path{animation-delay:-.22s}
+.inline-drawer[data-shape].open:has(.syn-card){min-height:46px;max-height:46px;border-radius:24px;align-self:flex-start;padding:0 10px;max-width:calc(100% - 28px);overflow:hidden}
+.inline-drawer[data-shape] .syn-card{display:none}
+.moon-chip,.moon-chip button{display:flex;align-items:center;gap:9px;min-width:0;height:46px}
+.moon-chip button{background:none;color:#e4f8ff;cursor:pointer;font:inherit;font-size:13px;border:none}
+.moon-chip span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:180px}
+.moon-chip small{white-space:nowrap;color:#89ebd9}
+.inline-drawer[data-shape=tiny] .moon-chip :is(span,small,button+button){display:none}
+.gate-panel:has(.inline-drawer.open:not([data-shape]) .syn-card) #promptInput{visibility:hidden}
+@media(prefers-reduced-motion:reduce){.moon path{animation:none}}
