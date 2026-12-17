@@ -10,7 +10,7 @@
     { id: "intelligence", label: "智能", icon: '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>' },
     { id: "perception", label: "感知", icon: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>' },
     { id: "memory", label: "记忆", icon: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/>' },
-    { id: "resources", label: "资源", icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
+    { id: "resources", label: "资源与 Agent", icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
     { id: "automation", label: "自动化", icon: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>' },
     { id: "privacy", label: "隐私", icon: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' },
     { id: "about", label: "关于", icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>' }
@@ -126,6 +126,10 @@
     renderContent();
   }
 
+  contentPane.addEventListener("click",e=>{
+    const b=e.target.closest("[data-relay]");if(!b)return;
+    send({action:"relaySetup",op:b.dataset.relay,id:b.dataset.id||""});
+  });
   function renderSidebar() {
     sidebar.innerHTML = NAV_ITEMS.map((item) =>
       `<button class="nav-item ${activeTab === item.id ? "active" : ""}" data-tab="${item.id}">` +
@@ -516,9 +520,25 @@
       const nowMs = Date.now();
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>资源 · Link 全机零配置资源库</h2>
-          <p>自动索引本机软件、Desktop/Documents/Downloads 学习文档（仅元数据，不读正文）与浏览器书签；主动捞出沉睡资料并为你定制新资源</p>
+          <h2>资源与 Agent</h2>
+          <p>选择接力工具。修改后立即保存，启动和发送仍需确认。</p>
         </div>
+        <div class="card" style="background:linear-gradient(125deg,#153d435e,#33325866);overflow-wrap:anywhere">
+          <div class="row-label">本地 Agent</div>
+          <div class="row-desc">${state.agentExe?"当前首选 · "+esc(state.agentExe):"未选择 · 可添加多个程序，按需切换"}</div>
+          ${(state.savedAgents||[]).map(a=>`<div class="setting-row" style="gap:8px;margin-top:10px"><div style="min-width:0"><div class="row-label">${esc(a.path.split(/[\\/]/).pop())} · ${a.mode==="cli"?"后台规划":"桌面草稿"}</div><div class="row-desc">${esc(a.path)}</div></div>
+          <div style="display:flex;gap:6px;flex:none">${a.active?'<span class="kind-tag">首选</span>':`<button class="btn" data-relay="activate" data-id="${esc(a.id)}">设为首选</button>`}<button class="btn" data-relay="removeAgent" data-id="${esc(a.id)}">移除</button></div></div>`).join("")}
+          <div class="btn-row" style="flex-wrap:wrap;margin:12px 0">
+            ${state.agentCandidate?'<button class="btn" data-relay="detected">使用检测到的 '+esc(state.agentCandidate.split(/[\\/]/).pop())+'</button>':''}
+            <button class="btn primary" data-relay="desktop">添加桌面 Agent</button><button class="btn" data-relay="cli">选择 agy.exe</button>
+          </div>
+          <div class="row-desc">桌面程序只填写草稿。Antigravity CLI 可在后台生成规划并返回文字结果。</div>
+          <div class="row-label" style="border-top:1px solid #99b9de30;padding-top:16px;margin-top:16px">接力浏览器</div>
+          <div class="row-desc">${esc(state.browserExe||"未选择 · 支持 Chrome、Edge、Firefox、Brave")}</div>
+          <div class="btn-row" style="margin:12px 0"><button class="btn primary" data-relay="browser">选择浏览器</button>${state.browserExe?'<button class="btn" data-relay="clearBrowser">解除绑定</button>':''}</div>
+          <div class="row-desc">仅用于接力时打开指定网页。不会修改 Windows 默认浏览器。</div>
+        </div>
+        <div class="section-header"><h2>资源库</h2></div>
         <div class="card">
           <div class="setting-row" style="margin-bottom:10px;">
             <div><div class="row-label">自动索引本机学习文档与浏览器书签</div><div class="row-desc">仅记录文件名、路径与修改时间，不上传正文，方便 Helix 随时帮你找回遗忘的教材/PPT/笔记</div></div>

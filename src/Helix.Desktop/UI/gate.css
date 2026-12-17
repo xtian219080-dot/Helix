@@ -1076,12 +1076,20 @@
 .dna-anchor:hover {background:#85ddff12}
 #pinPulse,#btnSettings,#btnPlus,#btnSend {display:none}
 .input-bar.has-payload #btnSend,.input-bar.tools #btnSettings,.input-bar.tools #btnPlus,
-.input-bar:has(.prompt-input:hover) #btnPlus,.input-bar.has-payload #btnPlus,
-.input-bar:has(.active) #btnPlus
-.input-bar:focus-within #btnPlus:focus-visible {display:inline-flex}
-.input-bar:not(.has-payload):not(.tools) .bar-actions {min-width:2px}
+.input-bar:not(:has(.bar-actions:empty)) #btnPlus {display:inline-flex}
+#btnPlus,#btnNewChat{cursor:pointer;transition:color .14s,background-color .14s}
+#btnPlus svg,#btnNewChat svg{pointer-events:none}
+.input-bar{flex-shrink:0}
+.plus-popover.open{min-height:0;overflow:auto;animation:none}
 .gate-panel:not(.is-chat) .input-bar{border-top:0}
 .gate-panel:not(.is-chat):not(.is-idle){background:linear-gradient(118deg,#253449ee,#161f36ed 70%,#282841ed);border-color:#dbeaff30}
+.chat-stream,.focus-surface{overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#7aa3bb66 transparent}
+.msg-meta{max-width:100%;flex-wrap:wrap}
+.msg-actions{min-width:0;max-width:100%}
+.msg-col .bubble,.md-body,.msg-col pre,.msg-surface-host{max-width:100%;min-width:0;box-sizing:border-box}
+.md-body pre,.md-body table{display:block;overflow-x:auto}
+#planHint:empty{display:none}
+#planHint{color:#efc695}
 #focusSurface .hx-surface-head {cursor:grab;touch-action:none}
 #focusSurface.detaching {transform:scale(.97);opacity:.73}
 .gate-panel .sense-whisper {margin:4px 16px}

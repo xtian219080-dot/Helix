@@ -1,7 +1,7 @@
 name: Helix preview
 on:
   push:
-    branches: [helix-v030-alpha]
+    branches: [helix-v030-beta]
 permissions:
   contents: read
 jobs:
@@ -36,7 +36,7 @@ jobs:
           path: cards.png
       - uses: actions/upload-artifact@v4
         with:
-          name: Helix-v0.30-alpha-win-x64
+          name: Helix-v0.30-beta-win-x64
           path: dist/
 
       - run: git archive --format=zip --output=Helix-source.zip HEAD

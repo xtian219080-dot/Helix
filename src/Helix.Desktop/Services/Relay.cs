@@ -28,10 +28,31 @@ public sealed partial class HelixAppController
     }
     private static bool AskRelay(string details)=>System.Windows.MessageBox.Show(details,"Helix   /   Synapse",
         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+    private void RememberAgent(){
+        if(State.AgentExe==""||State.AgentHash=="")return;
+        var old=State.SavedAgents.FirstOrDefault(a=>a.Path.Equals(State.AgentExe,StringComparison.OrdinalIgnoreCase)&&a.Mode==State.AgentMode);
+        if(old==null){old=new AgentChoice();State.SavedAgents.Add(old);}
+        old.Hash=State.AgentHash;old.Mode=State.AgentMode;old.Path=State.AgentExe;
+    }
     private void SetupRelay(JsonElement root){
         string op=root.GetProperty("op").GetString()??"";
         if(relayCancel!=null){Announce("请等待当前任务结束");return;}
-        if(op=="undo"){
+        if(op=="clearBrowser"){State.BrowserExe="";}
+        else if(op=="activate" || op=="removeAgent"){
+            var id=root.GetProperty("id").GetString();
+            var chosen=State.SavedAgents.FirstOrDefault(a=>a.Id==id);
+            if(chosen==null)return;
+            if(op=="removeAgent"){
+                if(chosen.Path==State.AgentExe && chosen.Mode==State.AgentMode)State.AgentExe=State.AgentHash=State.AgentMode="";
+                State.SavedAgents.Remove(chosen);
+            }else{
+                try{
+                    if(Fingerprint(chosen.Path)!=chosen.Hash)throw new IOException();
+                    State.AgentExe=chosen.Path;State.AgentHash=chosen.Hash;State.AgentMode=chosen.Mode;
+                }catch{SettingsWindow?.PostToWeb(new{type="toast",text="文件已变化或不在原位置，请重新选择"});return;}
+            }
+        }
+        else if(op=="undo"){
             if(State.Policies.Count>1)State.Policies.RemoveAt(State.Policies.Count-1);
         }else if(op=="均衡"||op=="节省"||op=="专注"){
             if(State.Policies.Last()!=op)State.Policies.Add(op);
@@ -50,7 +71,7 @@ public sealed partial class HelixAppController
                     bool cli=name=="agy.exe"&&op!="desktop";
                     if(!AskRelay(path+"\n\n"+(cli?"允许按次确认后后台调用此 CLI？":"允许按次确认后向该应用的空白对话框填写草稿？")))return;
                     var hash=Fingerprint(path);
-                    State.AgentExe=path;State.AgentHash=hash;State.AgentMode=cli?"cli":"desktop";
+                    State.AgentExe=path;State.AgentHash=hash;State.AgentMode=cli?"cli":"desktop";RememberAgent();
                 }
             }catch{Announce("无法验证该程序");return;}
         }else if(op=="web"){
@@ -64,7 +85,9 @@ public sealed partial class HelixAppController
             }catch{Announce("打开失败，请检查浏览器设置");}
             return;
         }else return;
-        SaveState();BroadcastState();GateWindow?.PostToWeb(new{type="relayConfigured"});
+        try{_store.Save(State);}catch{SettingsWindow?.PostToWeb(new{type="toast",text="偏好未写入磁盘，请重试"});return;}
+        BroadcastState();GateWindow?.PostToWeb(new{type="relayConfigured"});
+        SettingsWindow?.PostToWeb(new{type="toast",text="偏好已保存"});
     }
 
     // Only write a single empty, named prompt in an already-running, verified process.

@@ -11,6 +11,7 @@ public sealed class HelixState
 {
     public string SenseDay {get;set;} = "";
     public int SenseCalls {get;set;}
+    public List<AgentChoice> SavedAgents {get;set;}=new();
     public string AgentExe {get;set;}="";
     public string AgentHash {get;set;}="";
     public string AgentMode {get;set;}="";
@@ -259,4 +260,11 @@ public sealed class ApiPreset
     public string Name { get; set; } = "";
     public string Endpoint { get; set; } = "";
     public string SuggestedModel { get; set; } = "";
+}
+
+public sealed class AgentChoice {
+    public string Id {get;set;}=Guid.NewGuid().ToString("N");
+    public string Path {get;set;}="";
+    public string Hash {get;set;}="";
+    public string Mode {get;set;}="";
 }

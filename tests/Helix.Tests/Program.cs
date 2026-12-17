@@ -39,6 +39,13 @@ int failed = 0;
     Assert(job.Change("reset","","")&&job.Change("begin","","")&&job.Change("received","成果","")&&job.Status=="待验收","Result awaits user review");
     Assert(job.Change("retry","改动限制","")&&job.Packet.Contains("改动限制"),"Preserve feedback in the next packet");
 }
+{
+    var agents=new[]{"Gemini.exe","Codex"};
+    Assert(PlanDraft.Parse("直接生成头像",agents).Body=="直接生成头像","Keep one-line plan");
+    Assert(PlanDraft.Parse("步骤一\n步骤二",agents).Body=="步骤一\n步骤二","Keep unknown headings");
+    Assert(PlanDraft.Parse("**Codex**\r\n检查",agents)==("检查","Codex"),"Recognise a known agent header");
+    Assert(PlanDraft.Parse("手动",agents).Body=="","Agent alone is not a plan");
+}
 void Assert(bool condition, string name)
 {
     if (condition)

@@ -65,10 +65,13 @@ public partial class SettingsWindow : Window
                 App.GetUiDirectory(),
                 CoreWebView2HostResourceAccessKind.Allow);
 
+            bool Trusted(string url)=>Uri.TryCreate(url,UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.Host=="helix.local"&&u.IsDefaultPort&&u.AbsolutePath=="/settings.html";
+            WebView.CoreWebView2.NavigationStarting+=(_,e)=>{if(!Trusted(e.Uri))e.Cancel=true;};
             WebView.CoreWebView2.WebMessageReceived += async (_, args) =>
             {
                 try
                 {
+                    if(!Trusted(args.Source))return;
                     using var doc = JsonDocument.Parse(args.WebMessageAsJson);
                     string action = doc.RootElement.TryGetProperty("action", out var a) ? a.GetString() ?? "" : "";
                     if (action == "dragSettingsWindow")

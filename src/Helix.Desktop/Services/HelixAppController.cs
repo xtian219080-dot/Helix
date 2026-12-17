@@ -85,9 +85,9 @@ public sealed partial class HelixAppController : IDisposable
             !State.Sessions.Any(s=>s.MatterId==State.ActiveMatterId) &&
             !State.HandoffRecords.Any(h=>h.MatterId==State.ActiveMatterId))
             State.ActiveMatterId=null;
-        State.Version = "0.30.0-alpha";
+        State.Version = "0.30.0-beta.1";
         foreach(var t in State.SynapseTasks.Where(t=>t.Status=="执行中")) t.Change("interrupted","上次运行中断，请先核对外部进度。","");
-        DetectAgent();
+        RememberAgent();DetectAgent();
         MatterContextAssembler.EnsureDefaultMatters(State);
         SessionManager.EnsureSessionsInitialized(State);
         ResourceDispatchEngine.EnrichKnownResourceProfiles(State);
@@ -412,6 +412,7 @@ public sealed partial class HelixAppController : IDisposable
         {
             version = State.Version,
             synapseTasks = State.SynapseTasks,
+            savedAgents=State.SavedAgents.Select(a=>new{a.Id,a.Path,a.Mode,active=a.Path==State.AgentExe&&a.Mode==State.AgentMode}).ToList(),
             agentExe=State.AgentExe,agentMode=State.AgentMode,agentCandidate, policies=State.Policies,browserExe=State.BrowserExe,
             finishedLists = State.FinishedLists,
             pulseHistory = State.PulseHistory,
@@ -469,7 +470,7 @@ public sealed partial class HelixAppController : IDisposable
         switch (action)
         {
             case "checkRelease": if(sourceSurface=="gate")await CheckUpdate();break;
-            case "relaySetup": if(sourceSurface=="gate") SetupRelay(root);break;
+            case "relaySetup": if(sourceSurface=="gate"||sourceSurface=="settings") SetupRelay(root);break;
             case "synapse": if(sourceSurface=="gate")await SynapseAsync(root); break;
             case "completeList": CompleteList(root.GetProperty("id").GetString()??"");break;
             case "ready":
@@ -1578,6 +1579,7 @@ public sealed partial class HelixAppController : IDisposable
 
         switch (type)
         {
+            case "manage_resources": OpenSettings("resources");break;
             case "confirm_prime":
             case "decline_prime":
                 await DecideProposal(target,type=="confirm_prime");break;

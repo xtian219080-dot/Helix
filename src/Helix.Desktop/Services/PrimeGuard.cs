@@ -38,13 +38,17 @@ public sealed partial class HelixAppController
         }catch{feedback=null;}
     }
     private AdaptiveBlock Propose(string target,bool handoff,string query,string session,bool exclude){
-        var options=State.Resources.Where(r=>r.OwnedOrAvailable && r.ShareWithAi && (!handoff||r.SupportsContextHandoff)
-            && !string.IsNullOrWhiteSpace(r.Path) && (string.Equals(target,r.Id,StringComparison.OrdinalIgnoreCase)
-            ||string.Equals(target,r.Path,StringComparison.OrdinalIgnoreCase)||string.Equals(target,r.Title,StringComparison.OrdinalIgnoreCase)
-            ||string.Equals(target,DisplayTarget(r.Path),StringComparison.OrdinalIgnoreCase)
-            ||r.Aliases.Any(a=>string.Equals(target,a,StringComparison.OrdinalIgnoreCase)))).Take(2).ToList();
-        if(string.IsNullOrWhiteSpace(target)||options.Count!=1)
-            return new AdaptiveBlock{Kind="status",Heading="未执行",Body="未找到唯一且已授权的资源，请在资源列表确认。",Tone="warning"};
+        var matches=State.Resources.Where(r=>!string.IsNullOrWhiteSpace(target)&&
+            (string.Equals(target,r.Id,StringComparison.OrdinalIgnoreCase)||string.Equals(target,r.Path,StringComparison.OrdinalIgnoreCase)
+            ||string.Equals(target,r.Title,StringComparison.OrdinalIgnoreCase)||string.Equals(target,DisplayTarget(r.Path),StringComparison.OrdinalIgnoreCase)
+            ||string.Equals(target,System.IO.Path.GetFileNameWithoutExtension(r.Title),StringComparison.OrdinalIgnoreCase)
+            ||r.Aliases.Any(a=>string.Equals(target,a,StringComparison.OrdinalIgnoreCase)))).ToList();
+        var options=matches.Where(r=>r.OwnedOrAvailable && r.ShareWithAi && (!handoff||r.SupportsContextHandoff)
+            && !string.IsNullOrWhiteSpace(r.Path)).GroupBy(r=>r.Path,StringComparer.Ordinal).Select(g=>g.First()).Take(2).ToList();
+        if(options.Count!=1)
+            return new AdaptiveBlock{Kind="status",Heading="尚未执行",Tone="warning",
+                Body=options.Count>1?"有多个匹配的资源，请指定一个。":matches.Count==0?"资源库没有匹配项，可添加资源或换一个工具。":"请检查资源路径、可用状态、AI 共享和接力权限。",
+                Actions=[new BlockAction{Type="manage_resources",Label="资源与 Agent"}]};
         var r=options[0];
         var key=Guid.NewGuid().ToString("N");
         proposals[key]=new Proposal{Id=r.Id,Path=r.Path,Session=session,Query=query,Handoff=handoff,Exclude=exclude,Until=DateTime.UtcNow.AddMinutes(3)};

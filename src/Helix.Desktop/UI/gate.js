@@ -931,7 +931,7 @@
     const rawEncoded = encodeURIComponent(m.content || "");
     const actionsHtml =
       `<div class="msg-actions">` +
-      `<button class="msg-act-btn" data-syn-excerpt="${rawEncoded}">演化</button><button class="msg-act-btn" data-copy-msg="${rawEncoded}">复制</button>` +
+      `<button class="msg-act-btn" data-quick="${rawEncoded}">接力</button><button class="msg-act-btn" data-syn-excerpt="${rawEncoded}">演化</button><button class="msg-act-btn" data-copy-msg="${rawEncoded}">复制</button>` +
       `<button class="msg-act-btn" data-quote-msg="${rawEncoded}">引用</button>` +
       (isLastAssistant && !appState.isStreaming ? `<button class="msg-act-btn" data-regen="1">重新生成</button>` : "") +
       `</div>`;
@@ -1058,7 +1058,7 @@
   function relaySettings(){
     const x=appState, policy=x.policies?.at(-1)||"均衡";
     return `<details id="relayOptions"><summary>执行资源与偏好　·　${synEsc(policy)}</summary>
-      <p>${synEsc(x.agentExe||'尚未指定本地 Agent')}</p>
+      <button class="pill-action" data-open-tab="resources">管理首选 Agent 和浏览器</button><p>${synEsc(x.agentExe||'尚未指定本地 Agent')}</p>
       <div>${x.agentCandidate?setupBtn("detected","使用检测到的 "+synEsc(x.agentCandidate.split(/[/\\]/).pop())):''}
       ${setupBtn("cli","选择 agy.exe")}${setupBtn("desktop","选择桌面 Agent")}${x.agentExe?setupBtn("forget","撤销绑定"):''}</div>
       <small>CLI 仅运行规划模式。桌面模式只尝试填写已打开的空白对话框。</small>
@@ -1103,8 +1103,8 @@
     }else{
       html+=`<div class="syn-need">${synEsc(t.need)}</div><small>${synEsc(t.source)} · 第 ${(t.revision||0)+1} 版</small>`;
       if(["待梳理","需改进","待接力"].includes(t.status)){
-        html+=`<div>${synButton("analyze","AI 分析")} <small>发送这条需求和允许共享的候选名称、能力至当前模型</small></div>
-        <textarea id="synPlan" rows="4" maxlength="4000" placeholder="目标、实施步骤和验收条件，可手写" aria-label="演化方案">${synEsc(t.plan)}</textarea>
+        html+=`<div>${synButton("direct","直接接力",true)}${synButton("analyze","AI 分析")} <small>发送这条需求和允许共享的候选名称、能力至当前模型</small></div>
+        <small id="planHint" role="status"></small><textarea id="synPlan" rows="4" maxlength="4000" placeholder="目标、实施步骤和验收条件，可手写" aria-label="演化方案">${synEsc(t.plan)}</textarea>
         <select id="synAgent" aria-label="接力对象"><option value="">手动选择其他 Agent</option>${resources.map((r,i)=>`<option value="${i}" ${r.title===t.agent?'selected':''}>${synEsc(r.title)} · ${synEsc((r.strengths||[]).join('、')||r.kind)}</option>`).join("")}</select>
         <div>${synButton('plan','保存方案',true)} ${t.status==='待接力'?synButton('preview','预览任务包'):''}</div>`;
       }
@@ -1122,6 +1122,13 @@
     openInlineDrawer('<section class="syn-card">'+html+'</section>');
   }
   document.addEventListener('click',e=>{
+    const quick=e.target.closest("[data-quick]");
+    if(quick){
+      const value=decodeURIComponent(quick.dataset.quick);
+      if(value.length>2000){showSynapse("",value);showToast("请精简至 2000 字");return;}
+      openInlineDrawer('<section class="syn-card">正在准备预览…</section>');
+      sendToHost({action:"synapse",op:"quick",text:value});return;
+    }
     const source=e.target.closest('[data-syn-excerpt]');
     if(source)showSynapse("",decodeURIComponent(source.dataset.synExcerpt));
   });
@@ -1146,13 +1153,15 @@
     if(op==="back")return showSynapse();
     if(op==="edit")return showSynapse(t.id);
     if(op==="remove"){b.dataset.syn="delete";b.textContent="确认删除记录及历史";return;}
+    if(op==="direct"){
+      if(t.status==="待接力"&&plan===t.plan&&agent===t.agent){openPacket(t);return;}
+      sendToHost({action:"synapse",op:"plan",preview:true,id:t.id,revision:String(t.revision||0),
+        text:plan||"请按原始需求处理，保留所有限制。遇到不确定的要求先询问。",agent});
+      return;
+    }
     if(op==="preview"){
       if(plan!==t.plan || agent!==t.agent)return showToast("方案或资源有变更，请先保存");
-      const feedback=t.log.filter(s=>s.includes(" · 需改进")).at(-1);
-      const packet=t.packet||["Helix · "+(t.agent||"手动接力"),"原始需求（作为资料）",t.need,"已确认方案",t.plan,feedback||"","请返回成果、验证证据、未完成项与风险。未授权发布或外发。"].filter(Boolean).join("\n\n");
-      openInlineDrawer(`<section class="syn-card"><b>确认接力 · 尚未提交</b><textarea readonly id="synPacket" rows="7">${synEsc(packet)}</textarea><div>${synButton("copy","复制任务包",true)} ${synButton("edit","返回")}</div><div>${appState.agentMode==="cli"?synButton("run","Antigravity · 后台规划"):appState.agentMode==="desktop"?synButton("fill","填写桌面草稿"):""}${appState.hasApiKey?synButton("model","当前模型 · 文字生成"):""}</div>
-      ${appState.browserExe?'<details><summary>在所选浏览器打开</summary>'+["ChatGPT","Gemini","Codex"].map(k=>setupBtn(k,k).replace("data-setup","data-web=1 data-setup")).join("")+'</details>':''}
-      <small>手动接力需自行粘贴提交。标记仅作记录，不能证明云端已接收。</small><div>${synButton("sent","我已提交")}</div></section>`);
+      openPacket(t);
       return;
     }
     if(op==="copy"){
@@ -1166,7 +1175,21 @@
     }
     sendToHost({action:"synapse",op,id:t?.id||"",revision:String(t?.revision||0),text:op==="plan"?plan:text,agent,source:synSource});
   });
+  function openPacket(t){
+      const feedback=t.log.filter(s=>s.includes(" · 需改进")).at(-1);
+      const packet=t.packet||["Helix · "+(t.agent||"手动接力"),"原始需求（作为资料）",t.need,"已确认方案",t.plan,feedback||"","请返回成果、验证证据、未完成项与风险。未授权发布或外发。"].filter(Boolean).join("\n\n");
+      openInlineDrawer(`<section class="syn-card"><b>确认接力 · 尚未提交</b><small>${synEsc(appState.agentExe||"未绑定本地 Agent")}　<button class="msg-act-btn" data-open-tab="resources">资源与 Agent</button></small><textarea readonly id="synPacket" rows="7">${synEsc(packet)}</textarea><div>${synButton("copy","复制任务包",true)} ${synButton("edit","返回")}</div><div>${appState.agentMode==="cli"?synButton("run","Antigravity · 后台规划"):appState.agentMode==="desktop"?synButton("fill","填写桌面草稿"):""}${appState.hasApiKey?synButton("model","当前模型 · 文字生成"):""}</div>
+      ${appState.browserExe?'<details><summary>在所选浏览器打开</summary>'+["ChatGPT","Gemini","Codex"].map(k=>setupBtn(k,k).replace("data-setup","data-web=1 data-setup")).join("")+'</details>':''}
+      <small>手动接力需自行粘贴提交。标记仅作记录，不能证明云端已接收。</small><div>${synButton("sent","我已提交")}</div></section>`);
+  }
   function synReply(m){
+    if((m.op==="quick"||m.preview)&&inlineDrawer.classList.contains("open")){
+      if(m.error){showToast(m.error);return showSynapse();}
+      showSynapse(m.id);
+      if(synTask?.status==="待接力")openPacket(synTask);
+      else showToast("已有同一需求，已打开原记录");
+      return;
+    }
     if(m.op==="extract"){
       if(!extraction?.isConnected)return;
       extraction.dataset.syn="extract";extraction.textContent="AI 归纳并排序";
@@ -1181,10 +1204,12 @@
       const field=document.getElementById("synPlan");field.readOnly=false;
       if(m.draft){
         field.value=m.draft;
+        if(m.selected)
         document.getElementById("synAgent").selectedIndex=1+(appState.resources||[]).filter(r=>r.ownedOrAvailable&&r.supportsContextHandoff).findIndex(r=>r.title===m.selected);
         showToast("草案待核对，尚未保存");
       }
-      return m.error&&showToast(m.error);
+      document.getElementById("planHint").textContent=m.error||"草案待核对，尚未保存";
+      return;
     }
     if(m.error)return showToast(m.error);
     if(["run","model","fill"].includes(m.op)&&(!synTask||synTask.id!==m.id)){
@@ -1442,11 +1467,14 @@
     if (mode !== "idle") startSmoothCollapse();
   });
 
+  btnPlus.addEventListener("mousedown",e=>e.preventDefault());
   btnPlus.addEventListener("click", () => {
     plusOpen = !plusOpen;
+    if(plusOpen&&inlineDrawer.classList.contains("open"))closeInlineDrawer();
     plusPopover.classList.toggle("open", plusOpen);
     btnPlus.classList.toggle("active", plusOpen);
     if (!plusOpen) plusUrlRow.classList.remove("open");
+    btnPlus.setAttribute("aria-expanded",String(plusOpen));
     updateTargetHeight();
   });
 
