@@ -1191,3 +1191,10 @@
 .inline-drawer[data-status="待核对"] .moon path+path{stroke:#ffc992}
 .moon-chip button:last-child{opacity:.4}
 .moon-chip:hover button:last-child,.moon-chip button:focus-visible{opacity:1}
+.syn-card .inline-drawer-head b:before{content:none}
+.syn-card textarea{resize:none}
+.syn-card .inline-drawer-head button[data-shape]{line-height:1;transform:translateY(-2px)}
+.syn-card .inline-drawer-head .moon{overflow:visible}
+.moon-trace{position:fixed;pointer-events:none;z-index:1000;overflow:hidden;border-radius:17px;background:linear-gradient(135deg,#1e3244,#192337 47%,#22243d)}
+.moon-trace:before,.moon-trace:after{content:"";position:absolute;left:4%;right:3%;height:2px;top:0;background:linear-gradient(90deg,#78eed9,transparent)}
+.moon-trace:after{top:auto;bottom:0;background:linear-gradient(90deg,#c3a9ff,transparent)}

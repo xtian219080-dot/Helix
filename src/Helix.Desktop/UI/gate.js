@@ -1124,19 +1124,29 @@
   function compactSyn(level){
     const section=inlineDrawer.querySelector(".syn-card");
     if(!section)return;
-    const h=inlineDrawer.offsetHeight;
+    const before=inlineDrawer.getBoundingClientRect();
+    const h=before.height;
+    document.querySelector(".moon-trace")?.remove();
     if(!inlineDrawer.dataset.shape)synOffset=inlineDrawer.scrollTop;
 
     inlineDrawer.querySelector(".moon-chip")?.remove();
     delete inlineDrawer.dataset.shape;
     if(level){
       inlineDrawer.dataset.shape=level;
-      const name=synTask?.need||section.querySelector("#synText")?.value||"Synapse";
+      const name=(synTask?.need||section.querySelector("#synText")?.value||"Synapse").slice(0,90);
       const status=synTask?.status||"草稿";
       inlineDrawer.insertAdjacentHTML("beforeend",`<div class="moon-chip"><button data-shape="" title="${synEsc(name)} · ${synEsc(status)} · 展开">${strandMark}<span>${synEsc(name)}</span><small>${synEsc(status)}</small></button><button data-shape="tiny" title="仅显示双螺旋">◌</button></div>`);
       inlineDrawer.scrollTop=0;
     }else inlineDrawer.scrollTop=synOffset;
     drawerMorph(h);
+    if(level&&motionOK()&&h>0){
+      const dest=inlineDrawer.getBoundingClientRect(), trace=document.createElement("div");
+      trace.className="moon-trace";trace.setAttribute("aria-hidden","true");
+      Object.assign(trace.style,{left:before.x+"px",top:before.y+"px",width:before.width+"px",height:h+"px"});
+      document.body.append(trace);
+      const fold=trace.animate([{opacity:.85},{left:dest.x+"px",top:dest.y+"px",width:dest.width+"px",height:dest.height+"px",borderRadius:"24px",opacity:0}],{duration:210,easing:"cubic-bezier(.3,.15,.2,1)"});
+      fold.onfinish=fold.oncancel=()=>trace.remove();
+    }
   }
   inlineDrawer.addEventListener("click",e=>{
     const ctl=e.target.closest("[data-shape]");
@@ -1259,7 +1269,10 @@
       if(field)field.value="";
     }
     if((m.op==="quick"||m.preview)&&inlineDrawer.classList.contains("open")){
-      if(m.error){showToast(m.error);return;}
+      if(m.error){
+        if(!inlineDrawer.querySelector(".inline-drawer-head"))showSynapse();
+        showToast(m.error);return;
+      }
       showSynapse(m.id);
       if(synTask?.status==="待接力")openPacket(synTask);
       else showToast("已有同一需求，已打开原记录");

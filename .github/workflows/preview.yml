@@ -37,6 +37,7 @@ jobs:
             cards.png
             qq.png
             synapse.png
+            capsule.png
       - uses: actions/upload-artifact@v4
         with:
           name: Helix-v0.30-beta4-win-x64

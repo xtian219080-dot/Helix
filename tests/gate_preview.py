@@ -98,8 +98,16 @@ with sync_playwright() as w:
  p.wait_for_timeout(450)
  p.locator("#inlineDrawer").screenshot(path="synapse.png")
  p.locator("[data-shape=pill]").click()
+ p.wait_for_timeout(320)
+ assert p.locator(".moon-chip span").inner_text()=="减少打断"
+ p.locator("#inlineDrawer").screenshot(path="capsule.png")
  p.locator(".moon-chip [data-shape=tiny]").click()
  p.locator(".moon-chip button").first.click()
+ assert p.locator("#synText").input_value()=="减少打断"
+ assert not p.locator("#promptInput").is_visible()
+ p.locator('[data-syn=prepare]').click()
+ assert run('sent.at(-1).op')=="quick" and not run('sent.some(x=>["run","fill","model"].includes(x.op))')
+ run("""receive({type:"synapseReply",op:"quick",error:"测试保留草稿"})""")
  assert p.locator("#synText").input_value()=="减少打断"
  p.locator('[data-syn=add]').evaluate('b=>b.click()')
  assert run('sent.at(-1).text')=='减少打断'
