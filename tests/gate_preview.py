@@ -100,6 +100,10 @@ with sync_playwright() as w:
  p.locator("[data-shape=pill]").click()
  p.wait_for_timeout(320)
  assert p.locator(".moon-chip span").inner_text()=="减少打断"
+ p.wait_for_timeout(450)
+ edges=run("""()=>["#gatePanel","#inlineDrawer",".moon-chip"].map(s=>{let r=document.querySelector(s).getBoundingClientRect();return [r.top,r.bottom]})""")
+ print("Capsule bounds",edges)
+ assert edges[1][0]>=edges[0][0] and edges[1][1]<=edges[0][1],edges
  p.locator("#inlineDrawer").screenshot(path="capsule.png")
  p.locator(".moon-chip [data-shape=tiny]").click()
  p.locator(".moon-chip button").first.click()

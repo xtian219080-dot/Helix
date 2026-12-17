@@ -659,7 +659,7 @@
     const returnBarOpen = handoffReturnBar && handoffReturnBar.classList.contains("visible");
     const drawerOpen = inlineDrawer.classList.contains("open");
     const maxStageH = Math.max(400, (stageBackdrop.clientHeight || 620) - STAGE_PAD_BOTTOM - 16);
-    const drawerH = drawerOpen && inlineDrawer.dataset.shape ? 62 : drawerOpen ? Math.min(380, Math.max(116, (inlineDrawer.scrollHeight || 140) + 24)) : 0;
+    const drawerH = drawerOpen && inlineDrawer.dataset.shape ? 96 : drawerOpen ? Math.min(380, Math.max(116, (inlineDrawer.scrollHeight || 140) + 24)) : 0;
     if (mode === "input") {
       let h = 80;
       if (whisperOpen) h += 32;
