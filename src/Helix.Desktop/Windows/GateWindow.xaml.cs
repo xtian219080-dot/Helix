@@ -291,7 +291,7 @@ public partial class GateWindow : Window
 
             // Pass initial glass preset in query string so HTML/JS applies exact theme synchronously before first frame!
             string glass = Uri.EscapeDataString(_controller.State.Config.GlassPreset ?? "soft");
-            WebView.CoreWebView2.Navigate($"https://helix.local/gate.html?glass={glass}");
+            WebView.CoreWebView2.Navigate($"https://helix.local/gate.html?glass={glass}&v={Uri.EscapeDataString(_controller.State.Version)}");
         }
         catch (Exception ex)
         {

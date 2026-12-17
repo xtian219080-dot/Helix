@@ -97,7 +97,7 @@ public partial class SettingsWindow : Window
             };
 
             string glass = Uri.EscapeDataString(_controller.State.Config.GlassPreset ?? "soft");
-            WebView.CoreWebView2.Navigate($"https://helix.local/settings.html?glass={glass}");
+            WebView.CoreWebView2.Navigate($"https://helix.local/settings.html?glass={glass}&v={Uri.EscapeDataString(_controller.State.Version)}");
         }
         catch (Exception ex)
         {

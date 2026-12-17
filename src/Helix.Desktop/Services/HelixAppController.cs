@@ -85,7 +85,7 @@ public sealed partial class HelixAppController : IDisposable
             !State.Sessions.Any(s=>s.MatterId==State.ActiveMatterId) &&
             !State.HandoffRecords.Any(h=>h.MatterId==State.ActiveMatterId))
             State.ActiveMatterId=null;
-        State.Version = "0.30.0-beta.2";
+        State.Version = "0.30.0-beta.3";
         foreach(var t in State.SynapseTasks.Where(t=>t.Status=="执行中")) t.Change("interrupted","上次运行中断，请先核对外部进度。","");
         RememberAgent();DetectAgent();
         MatterContextAssembler.EnsureDefaultMatters(State);

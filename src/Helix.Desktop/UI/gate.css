@@ -1127,19 +1127,24 @@
 .tethered .hx-surface{background:linear-gradient(155deg,#20374bf5,#1d213df7);box-shadow:inset 0 1px #75ebd5,inset 0 -1px #ae9eff,0 16px 36px #060c1b44;border-radius:16px;cursor:grabbing}
 @media(prefers-reduced-motion:reduce){.syn-threads{display:none}.syn-card,.inline-drawer,.hx-block{animation:none!important;transition:none!important}}
 
-/* Inline size containment hides the card's intrinsic width from the chat flex row. */
-.msg-row.assistant:has(.msg-surface-host) {
+/* Keep the card column independent of text, even when restoring a hidden chat. */
+.chat-stream .msg-row.assistant.with-card {
+  display:grid; grid-template-columns:26px minmax(0,1fr);
   width:100%; align-self:stretch; flex:none; box-sizing:border-box;
 }
-.msg-row.assistant .msg-col:has(.msg-surface-host) {
-  flex:1 1 0%; min-width:0; max-width:100%;
+.msg-row.assistant.with-card > .msg-col {
+  grid-column:2; display:block; min-width:0; max-width:100%; width:100%;
 }
-.msg-row.assistant .bubble:has(.msg-surface-host),
-.msg-surface-host, .msg-surface-host > .hx-surface {
+.msg-row.assistant.with-card .bubble, .msg-surface-host,
+.msg-surface-host > .hx-surface {
   width:100%; min-width:0; max-width:100%; box-sizing:border-box;
 }
-.msg-row.assistant .bubble:has(> .msg-surface-host:only-child) {
+.with-card .msg-surface-host > .hx-surface {container-type:normal}
+.msg-row.assistant.with-card .bubble:has(> .msg-surface-host:only-child) {
   padding:0; background:transparent; border:0;
+}
+.with-card .msg-surface-host:only-child, .with-card .msg-surface-host:only-child .hx-surface.is-inline {
+  margin-top:0; padding-top:0; border-top:0;
 }
 .msg-surface-host .hx-act-row {display:flex; flex-wrap:wrap; gap:6px}
 .msg-surface-host .hx-act-row .hx-btn {

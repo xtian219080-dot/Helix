@@ -960,6 +960,7 @@
   }
 
   function hydrateInlineSurface(row, m) {
+    row.classList.toggle("with-card", !!m.surface);
     if (!m.surface || !window.HelixBlocks) return;
     const host = row.querySelector(".msg-surface-host");
     if (!host) return;

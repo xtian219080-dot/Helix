@@ -24,7 +24,7 @@
   let toastTimer = null;
 
   let state = {
-    version: "0.19.0",
+    version: "",
     config: {
       autoStart: false,
       wakeHotkey: "Alt+Shift+H",
@@ -693,16 +693,14 @@
       const runs = state.recentActionRuns || [];
       contentPane.innerHTML = `
         <div class="section-header">
-          <h2>关于 Helix v0.19</h2>
-          <p>按需自适应交互 · 真实动手工具 · 全机零配置资源发现 · 主动认知钩子与人机双向引导</p>
+          <h2>关于 Helix ${state.version ? "v"+esc(state.version) : ""}</h2>
+          <p>当前运行版本由桌面程序提供。</p>
         </div>
         <div class="card">
-          <div class="card-title">v0.19 核心升级</div>
+          <div class="card-title">对话与接力</div>
           <ul style="margin-left:18px;font-size:12.5px;color:var(--text-secondary);line-height:1.8;">
-            <li><strong>大模型真正拥有受控双手</strong>：支持口语化指令直达（如「对，你应该打开gemini」）以及受控工具调用（打开资源 / 上下文接力 / 检索本机文档 / 展示聚焦卡片），不再出现「没有打开工具」的割裂感</li>
-            <li><strong>7 块自适应积木 &amp; 聚焦卡片模式（Focus Surface）</strong>：运行方案自动切入可勾选 TodoList、遗忘资料、对比、快测等聚焦卡片，不再挂着长串聊天框，一键在「聚焦卡片 ↔ 对话」之间切换</li>
-            <li><strong>全机零配置资源发现 &amp; 遗忘资料唤醒</strong>：自动索引本机应用、Desktop/Documents/Downloads 学习文档（仅元数据，不读正文）与 Chrome/Edge 书签，主动翻出沉睡 7 天以上的有用资料并为你定制新资源</li>
-            <li><strong>主动认知钩子 &amp; 人机双向引导</strong>：L3 主动气泡与聚焦卡片共用 7 块引擎，支持 15 秒微问题热身降低 0→1 启动阻力，并可通过底部双向引导筹码让用户反向牵引 AI 深度与节奏</li>
+            <li>多个程序同名时，请在对话卡片里选择目标并确认。</li>
+            <li>在「资源与 Agent」中选择首选工具。桌面接力只填写草稿。</li>
           </ul>
         </div>
         <div class="card">
@@ -952,6 +950,8 @@
       if (!msg) return;
       if (msg.type === "state") {
         state = { ...state, ...msg.payload };
+        const pill = document.querySelector(".version-pill");
+        if (pill && state.version) pill.textContent = "v" + state.version;
         const ae = document.activeElement;
         const editingText = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA") && ae.type !== "checkbox";
         if (!editingText) renderContent();

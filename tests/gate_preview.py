@@ -37,12 +37,28 @@ with sync_playwright() as w:
  assert box.input_value()=='我不要打开antigravity' and p.locator('#btnChat').get_attribute('aria-expanded')=='true'
  actions=[dict(label=s,type="open_resource",target=str(i)) for i,s in enumerate(["QQ.exe · QQ.exe","QQ · QQ.lnk","管理资源"])]
  body="有多个匹配项。选择后会先确认，不会直接启动。"
- state(messages=[dict(id="qq",role="assistant",content=body,surface=dict(category="action_receipt",blocks=[dict(kind="status",heading="请选择要使用的资源",body=body,actions=actions)]))])
+ history=[dict(id="qq",role="assistant",content=body,surface=dict(category="action_receipt",blocks=[dict(kind="status",heading="请选择要使用的资源",body=body,actions=actions)]))]
+ state(messages=history)
  p.wait_for_timeout(420)
  dimensions=run("""()=>[...document.querySelectorAll('[data-msg-id=qq] .bubble,[data-msg-id=qq] .hx-act-row button')].map(e=>[e.clientWidth,e.scrollWidth,e.clientHeight])""")
  print('QQ inline',dimensions)
  p.locator('[data-msg-id=qq] .bubble').screenshot(path='qq.png')
  assert len(dimensions)==4 and dimensions[0][0]>260 and all(a>=b and h<52 for a,b,h in dimensions[1:]),dimensions
+ state(messages=[])
+ p.locator('#btnChat').click()
+ p.wait_for_timeout(400)
+ actions[0]["label"]="QQ · 应用程序"
+ actions[1]["label"]="QQ · 快捷方式"
+ state(messages=[dict(id="q",role="user",content="打开qq")]+history)
+ p.locator('#btnChat').click()
+ p.wait_for_timeout(500)
+ for width in [320,484,720,484]:
+  p.set_viewport_size(dict(width=width,height=620))
+  p.wait_for_timeout(180)
+  layout=run("""()=>{let row=document.querySelector('[data-msg-id=qq]'),bubble=row.querySelector('.bubble');return [row.clientWidth,bubble.clientWidth,bubble.scrollWidth,...Array.from(row.querySelectorAll('.hx-act-row button'),b=>b.clientHeight)]}""")
+  print('restored',width,layout)
+  assert len(layout)==6 and layout[1]>=layout[0]-40 and layout[2]<=layout[1]+1 and max(layout[3:])<52,layout
+ p.locator('[data-msg-id=qq] .bubble').screenshot(path='qq.png')
  state(messages=[])
  p.locator('#btnChat').click()
  assert box.input_value()=='我不要打开antigravity' and not run('sent.some(m=>m.action==="submitInput")')
@@ -124,6 +140,8 @@ with sync_playwright() as w:
  assert p.locator('[data-relay=desktop]').count()==1
  p.locator('[data-relay=browser]').click()
  assert run("sent.some(m=>m.action==='relaySetup'&&m.op==='browser')")
+ state(version="0.30.0-beta.3")
+ assert p.locator('.version-pill').inner_text()=="v0.30.0-beta.3"
  state(savedAgents=[dict(id="a",path="Agent.exe",mode="desktop",active=False)])
  p.locator('[data-relay=activate]').click()
  assert run("sent.some(m=>m.op==='activate'&&m.id==='a')")
